@@ -23,6 +23,12 @@ typedef struct {
 void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_ms,
                       uint32_t *clock_s);
 
+/* Renders one frame into a full size buffer, one band at a time - the same loop the
+ * device runs, except that it hands each band to the panel instead of copying it.
+ * Running the desktop through it means every screenshot exercises the band path. */
+void shot_render_frame(uint16_t *fb, const app_state_t *st, uint32_t draw_ms,
+                       uint32_t clock_s, bool grid, int *clipped);
+
 /* 0 on success; *clipped receives pixels the dashboard drew off screen. */
 int shot_render(const shot_opts_t *opts, int *clipped);
 

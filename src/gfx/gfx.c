@@ -1,14 +1,24 @@
 #include "gfx/gfx.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "gfx/font.h"
 
-void gfx_init(gfx_t *g, uint16_t *pix, int w, int h)
+_Static_assert(SCREEN_H % FB_BAND_H == 0, "FB_BAND_H must divide SCREEN_H");
+
+void gfx_init(gfx_t *g, uint16_t *pix, int w, int band_h)
 {
     g->pix = pix;
     g->w = w;
-    g->h = h;
+    g->band_h = band_h;
+    g->band_y = 0;
+    g->clipped = 0;
+}
+
+void gfx_set_band(gfx_t *g, int y)
+{
+    g->band_y = y;
     g->clipped = 0;
 }
 
@@ -17,13 +27,15 @@ void gfx_clip_reset(gfx_t *g)
     g->clipped = 0;
 }
 
-static void clip_rect(gfx_t *g, int *x, int *y, int *w, int *h)
+/* Pixels lost to the screen edge are counted, because that is a layout bug. Pixels
+ * lost to the band window are not, because another pass draws them. */
+static bool clip_rect(gfx_t *g, int *x, int *y, int *w, int *h)
 {
     int x1 = *x + *w, y1 = *y + *h;
     int cx = (*x < 0) ? 0 : *x;
     int cy = (*y < 0) ? 0 : *y;
     int cx1 = (x1 > g->w) ? g->w : x1;
-    int cy1 = (y1 > g->h) ? g->h : y1;
+    int cy1 = (y1 > SCREEN_H) ? SCREEN_H : y1;
     int cw = cx1 - cx, ch = cy1 - cy;
     if (cw < 0) cw = 0;
     if (ch < 0) ch = 0;
@@ -32,25 +44,30 @@ static void clip_rect(gfx_t *g, int *x, int *y, int *w, int *h)
     long kept = (long)cw * (long)ch;
     if (kept < want) g->clipped += (int)(want - kept);
 
+    if (cw == 0) return false;
+    if (cy < g->band_y) cy = g->band_y;
+    if (cy1 > g->band_y + g->band_h) cy1 = g->band_y + g->band_h;
+    if (cy1 <= cy) return false;
+
     *x = cx;
     *y = cy;
     *w = cw;
-    *h = ch;
+    *h = cy1 - cy;
+    return true;
 }
 
 void gfx_clear(gfx_t *g, gfx_color c)
 {
-    int n = g->w * g->h;
+    int n = g->w * g->band_h;
     for (int i = 0; i < n; i++) g->pix[i] = c;
 }
 
 void gfx_fill_rect(gfx_t *g, int x, int y, int w, int h, gfx_color c)
 {
     if (w <= 0 || h <= 0) return;
-    clip_rect(g, &x, &y, &w, &h);
-    if (w == 0 || h == 0) return;
+    if (!clip_rect(g, &x, &y, &w, &h)) return;
     for (int j = 0; j < h; j++) {
-        uint16_t *row = g->pix + (size_t)(y + j) * g->w + x;
+        uint16_t *row = g->pix + (size_t)(y - g->band_y + j) * g->w + x;
         for (int i = 0; i < w; i++) row[i] = c;
     }
 }

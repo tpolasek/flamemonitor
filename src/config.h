@@ -7,6 +7,10 @@
 #define SCREEN_W 240
 #define SCREEN_H 320
 #define WINDOW_SCALE 2
+/* Rows rendered per pass. The device draws one band at a time and pushes it to the
+ * panel, so its framebuffer is SCREEN_W * FB_BAND_H * 2 bytes instead of a full
+ * 150 KB one. Must divide SCREEN_H. Raise it to trade heap for fewer draw passes. */
+#define FB_BAND_H 20
 
 /* ---------------- zones ----------------
  * Zone i spans from the previous bound (or -inf for the first) up to this bound.

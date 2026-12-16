@@ -115,9 +115,9 @@ static void draw_grid(gfx_t *g)
     }
 }
 
-static bool export_png(const char *path, const gfx_t *g, int scale)
+static bool export_png(const char *path, const uint16_t *pix, int scale)
 {
-    int w = g->w, h = g->h;
+    int w = SCREEN_W, h = SCREEN_H;
     Image img;
     img.width = w;
     img.height = h;
@@ -128,7 +128,7 @@ static bool export_png(const char *path, const gfx_t *g, int scale)
 
     uint8_t *dst = (uint8_t *)img.data;
     for (int i = 0; i < w * h; i++) {
-        uint16_t c = g->pix[i];
+        uint16_t c = pix[i];
         uint8_t r5 = (uint8_t)((c >> 11) & 0x1F);
         uint8_t g6 = (uint8_t)((c >> 5) & 0x3F);
         uint8_t b5 = (uint8_t)(c & 0x1F);
@@ -162,6 +162,24 @@ void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_m
     *clock_s = clock;
 }
 
+void shot_render_frame(uint16_t *fb, const app_state_t *st, uint32_t draw_ms,
+                       uint32_t clock_s, bool grid, int *clipped)
+{
+    static uint16_t band[SCREEN_W * FB_BAND_H];
+    gfx_t g;
+    gfx_init(&g, band, SCREEN_W, FB_BAND_H);
+
+    for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
+        gfx_set_band(&g, y);
+        dashboard_draw(&g, st, draw_ms, clock_s);
+        if (grid) draw_grid(&g);
+        memcpy(fb + (size_t)y * SCREEN_W, band, sizeof band);
+    }
+    /* every band pass issues the same draw calls, so the last pass reports exactly
+     * what a single full screen pass would have */
+    if (clipped) *clipped = g.clipped;
+}
+
 int shot_render(const shot_opts_t *opts, int *clipped)
 {
     static uint16_t framebuffer[SCREEN_W * SCREEN_H];
@@ -169,14 +187,9 @@ int shot_render(const shot_opts_t *opts, int *clipped)
     uint32_t draw_ms, clock_s;
 
     shot_build_state(opts, &st, &draw_ms, &clock_s);
+    shot_render_frame(framebuffer, &st, draw_ms, clock_s, opts->grid, clipped);
 
-    gfx_t g;
-    gfx_init(&g, framebuffer, SCREEN_W, SCREEN_H);
-    dashboard_draw(&g, &st, draw_ms, clock_s);
-    if (clipped) *clipped = g.clipped;
-    if (opts->grid) draw_grid(&g);
-
-    if (!export_png(opts->out, &g, (opts->scale == 2) ? 2 : 1)) {
+    if (!export_png(opts->out, framebuffer, (opts->scale == 2) ? 2 : 1)) {
         fprintf(stderr, "shot: failed to write %s\n", opts->out);
         return 1;
     }

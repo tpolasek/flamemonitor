@@ -102,12 +102,41 @@ Two Cozette quirks worth knowing before you change the UI:
   use it (`23m`, `4m`); check the render before scaling those fields up.
 
 `core/`, `gfx/` and `ui/` never include raylib and are reused verbatim by the ESP32
-build. The app always draws into a 240x320 RGB565 buffer at 1x; the desktop window
-just uploads that buffer and blits it at 2x with nearest-neighbour filtering, so the
-preview is pixel-identical to the device. Porting means adding
-`src/platform/esp32/`: push the framebuffer to the ILI9341 over SPI, read the MAX6675
-over SPI behind `sensor_driver_t`, and provide `now_ms`. The 150 KB framebuffer fits
-in the ESP32's 520 KB SRAM.
+build. The app always draws at 240x320 1x; the desktop window blits that at 2x with
+nearest-neighbour filtering, so the preview is pixel-identical to the device.
+
+Porting means adding `src/platform/esp32/`: read the MAX6675 over SPI behind
+`sensor_driver_t`, provide `now_ms` and `clock_s`, and run the render loop - which is
+one band at a time. `gfx` draws into a buffer covering `FB_BAND_H` rows and clips
+everything else out, so the device never needs a full framebuffer:
+
+```c
+static uint16_t band[SCREEN_W * FB_BAND_H];          /* 240x20x2 = 9.6 KB */
+gfx_t g;
+gfx_init(&g, band, SCREEN_W, FB_BAND_H);
+
+for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
+    gfx_set_band(&g, y);
+    dashboard_draw(&g, &st, now_ms, clock_s);
+    ili9341_write(y, band, FB_BAND_H);               /* push this band to the panel */
+}
+```
+
+`shot_render_frame()` is that same loop with a copy into a full size buffer in place
+of the panel write, so the live window and every screenshot exercise the band path.
+Pixel output does not depend on `FB_BAND_H`: rendering 20 rows at a time and all 320
+rows at once produce byte-identical PNGs. Bump `FB_BAND_H` to trade heap for fewer
+draw passes; it must divide `SCREEN_H`.
+
+That is what makes the display affordable next to WiFi. A full 240x320 RGB565
+framebuffer is 150 KB, which fits in a classic ESP32's 520 KB of SRAM on paper but
+leaves thin headroom once the WiFi stack has taken its share of the ~250-290 KB of
+free heap. The band buffer is 9.6 KB, all measurement state is another 2.6 KB
+(`engine_t`), and the whole app is about 15 KB of flash against the ~1 MB a WiFi
+build costs on a 4 MB part. Pushing 150 KB to the panel over SPI at 40 MHz takes
+about 35 ms, so full redraws top out near 25 fps - comfortably above the flame's
+12 fps flicker.
+
 
 ## Screenshot harness
 

@@ -6,12 +6,10 @@
 
 #include "config.h"
 #include "core/engine.h"
-#include "gfx/gfx.h"
 #include "platform/desktop/sensor_sweep.h"
 #include "platform/desktop/shot.h"
 #include "platform/desktop/selftest.h"
 #include "platform/sensor.h"
-#include "ui/dashboard.h"
 
 #define SAMPLE_MS (1000 / SAMPLE_HZ)
 #define WINDOW_W (SCREEN_W * WINDOW_SCALE)
@@ -78,9 +76,6 @@ static int run_live(void)
     app_state_t st;
     engine_init(&engine);
 
-    gfx_t g;
-    gfx_init(&g, framebuffer, SCREEN_W, SCREEN_H);
-
     uint32_t next_sample = 0;
     while (!WindowShouldClose()) {
         double wall_s = GetTime();
@@ -103,7 +98,7 @@ static int run_live(void)
         }
 
         engine_publish(&engine, &st, sim_ms);
-        dashboard_draw(&g, &st, wall_ms, demo_clock_s(sim_ms));
+        shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
         UpdateTexture(tex, framebuffer);
         blit(tex);
     }
@@ -119,14 +114,12 @@ static int run_window_shot(const shot_opts_t *opts)
     uint32_t draw_ms, clock_s;
     shot_build_state(opts, &st, &draw_ms, &clock_s);
 
-    gfx_t g;
-    gfx_init(&g, framebuffer, SCREEN_W, SCREEN_H);
-    dashboard_draw(&g, &st, draw_ms, clock_s);
     if (opts->grid) {
         /* the grid is a headless-only aid, so keep it out of the window path */
         fprintf(stderr, "shot-window: --grid is headless only, rendering without a window\n");
         return shot_render(opts, NULL);
     }
+    shot_render_frame(framebuffer, &st, draw_ms, clock_s, false, NULL);
 
     InitWindow(WINDOW_W, WINDOW_H, "firemonitor capture");
     SetTargetFPS(60);
