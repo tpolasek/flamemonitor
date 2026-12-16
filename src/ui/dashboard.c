@@ -26,12 +26,10 @@ static int graph_y_for(float t)
     return L_GRAPH_Y + (int)(f * (float)(L_GRAPH_H - 1) + 0.5f);
 }
 
-/* Units are upper case: Cozette's lower case 'm' is three stems with one pixel
- * arches, which reads as "III" once it is scaled up. */
 static void fmt_duration(char *buf, int cap, uint32_t ms)
 {
-    if (ms < 60000u) snprintf(buf, (size_t)cap, "%uS", (unsigned)(ms / 1000u));
-    else snprintf(buf, (size_t)cap, "%uM", (unsigned)(ms / 60000u));
+    if (ms < 60000u) snprintf(buf, (size_t)cap, "%us", (unsigned)(ms / 1000u));
+    else snprintf(buf, (size_t)cap, "%um", (unsigned)(ms / 60000u));
 }
 
 static void fmt_reload(char *buf, int cap, const app_state_t *st)
@@ -41,8 +39,7 @@ static void fmt_reload(char *buf, int cap, const app_state_t *st)
         snprintf(buf, (size_t)cap, "NOW");
         break;
     case RELOAD_ESTIMATE:
-        if (st->reload_minutes < 9.95f) snprintf(buf, (size_t)cap, "~%.1fM", st->reload_minutes);
-        else snprintf(buf, (size_t)cap, "~%uM", (unsigned)(st->reload_minutes + 0.5f));
+        snprintf(buf, (size_t)cap, "~%um", (unsigned)(st->reload_minutes + 0.5f));
         break;
     default:
         snprintf(buf, (size_t)cap, "--");
@@ -192,8 +189,8 @@ static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
     /* the temperature each band boundary sits at, on a tab at the graph's left
      * edge, straddling the boundary line */
     for (int z = 0; z < ZONE_COUNT - 1; z++) {
-        char label[8];
-        snprintf(label, sizeof label, "%d", (int)ZONE_BOUND[z]);
+        char label[12];
+        snprintf(label, sizeof label, "%d" DEG "C", (int)ZONE_BOUND[z]);
         int w = gfx_text_w(label, 1);
         int y = graph_y_for(ZONE_BOUND[z]) - FONT_CAP_H / 2;
         gfx_fill_rect(g, L_BOUND_X, y - L_BOUND_PAD_Y, w + L_BOUND_PAD_L + L_BOUND_PAD_R,

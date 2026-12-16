@@ -95,9 +95,9 @@ Two Cozette quirks worth knowing before you change the UI:
 - glyphs beyond ASCII (`°` and the trend triangles) are reached through single byte
   aliases (`FONT_CHAR_DEGREE`, `FONT_CHAR_TRIANGLE_UP`, ...), so C strings can name
   them without UTF-8 decoding. Add new ones to `EXTRA_CHARS` in `tools/genfont.py`.
-- lower case `m` is three stems with single-pixel arches, which reads as `III` once
-  scaled up. That is why the duration and reload units are upper case (`23M`,
-  `~4.4M`) - the rest of the UI is upper case anyway.
+- lower case `m` is three stems with single-pixel arches, which reads as `III` at
+  large scales. It is still legible at 1x and 2x, so the duration and reload units
+  use it (`23m`, `~4m`); check the render before scaling those fields up.
 
 `core/`, `gfx/` and `ui/` never include raylib and are reused verbatim by the ESP32
 build. The app always draws into a 240x320 RGB565 buffer at 1x; the desktop window

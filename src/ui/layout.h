@@ -28,10 +28,10 @@
                                   * '4' overhangs its cell, eating into this */
 
 /* rate row, two columns */
-#define L_RATE_LABEL_CAP_Y 110
+#define L_RATE_LABEL_CAP_Y 113
 #define L_RATE_LABEL_Y L_TEXT_Y(L_RATE_LABEL_CAP_Y, 1)
 #define L_RATE_VAL_SCALE 2
-#define L_RATE_CAP_Y 121
+#define L_RATE_CAP_Y 124
 #define L_RATE_VAL_Y L_TEXT_Y(L_RATE_CAP_Y, L_RATE_VAL_SCALE)
 #define L_COL1_CX 60
 #define L_COL2_CX 180
@@ -47,7 +47,7 @@
 #define L_MARKER_SIZE 5
 
 /* in-zone time / reload estimate, packed tight under the graph */
-#define L_STAT_LABEL_CAP_Y 289
+#define L_STAT_LABEL_CAP_Y 287
 #define L_STAT_LABEL_Y L_TEXT_Y(L_STAT_LABEL_CAP_Y, 1)
 #define L_STAT_VAL_SCALE 2
 #define L_STAT_CAP_Y 298
