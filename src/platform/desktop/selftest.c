@@ -94,6 +94,41 @@ static void test_reload(void)
           reload_estimate(900.0f, -0.51f, true, &m) == RELOAD_ESTIMATE && m <= RELOAD_MAX_MIN);
 }
 
+/* The engine feeds the estimate from the 5 min window, converted to degC per minute.
+ * re_slow() reports degC per 5 minutes, so a missing conversion would be off 5x. */
+static void test_reload_rate_source(void)
+{
+    engine_t e;
+    app_state_t st;
+    engine_init(&e);
+
+    /* steady -0.1 degC/s = -6 degC/min, from 305C down */
+    for (int i = 0; i < 300 * SAMPLE_HZ; i++) {
+        sensor_reading_t r = {true, false, 305.0f - 0.1f * (float)i / (float)SAMPLE_HZ};
+        engine_sample(&e, &r, (uint32_t)(i * (1000 / SAMPLE_HZ)));
+    }
+    engine_publish(&e, &st, 300000u);
+
+    check("steady fall estimates", st.reload == RELOAD_ESTIMATE);
+    check_near("estimate is (temp - target) / 6 degC per min", st.reload_minutes,
+               (st.temp_c - RELOAD_TARGET_C) / 6.0f, 0.15f);
+
+    /* 240 s of steep fall then a minute flat: the 1 min rate has died, but the
+     * 5 min one still sees the fall */
+    engine_init(&e);
+    for (int i = 0; i < 310 * SAMPLE_HZ; i++) {
+        float t = (float)i / (float)SAMPLE_HZ;
+        sensor_reading_t r = {true, false, (t < 240.0f) ? 400.0f - 0.2f * t : 352.0f};
+        engine_sample(&e, &r, (uint32_t)(i * (1000 / SAMPLE_HZ)));
+    }
+    engine_publish(&e, &st, 310000u);
+
+    check("a flat minute kills the 1 min rate",
+          st.rate_fast_valid && st.rate_fast_cpm > -RELOAD_FALL_MIN_CPM);
+    check("the 5 min rate still estimates",
+          st.reload == RELOAD_ESTIMATE && st.reload_minutes > 0.0f);
+}
+
 static void test_dwell(void)
 {
     zone_state_t zs;
@@ -203,6 +238,7 @@ int selftest_run(void)
     test_zones();
     printf("reload estimate\n");
     test_reload();
+    test_reload_rate_source();
     printf("zone dwell\n");
     test_dwell();
     printf("history buffer\n");

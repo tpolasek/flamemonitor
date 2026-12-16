@@ -40,8 +40,11 @@ hands `dashboard_draw()`. The desktop harness pretends the demo burn starts at
 real time from its RTC instead.
 
 Reload estimate = minutes until the temperature falls out of the optimal zone at the
-current rate of fall: `(temp - 205C) / |rate per min|`. It shows `--` while the
-temperature is rising or flat, and `NOW` once it is already below the optimal zone.
+current rate of fall: `(temp - 205C) / |rate per min|`. It is driven by the 5 min rate,
+not the 1 min one: a regression over 300 samples is far steadier than one over 60, so the
+estimate holds still instead of jumping, and it keeps counting through the short flat
+spots a real burn has. It shows `--` while the temperature is rising or flat, and `NOW`
+once it is already below the optimal zone.
 
 ## Adjusting the temperature ranges
 

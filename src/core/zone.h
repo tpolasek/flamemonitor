@@ -33,8 +33,9 @@ typedef enum {
     RELOAD_ESTIMATE
 } reload_status_t;
 
-/* Minutes until temp_c falls to RELOAD_TARGET_C at the current fall rate. */
-reload_status_t reload_estimate(float temp_c, float rate_fast_cpm, bool rate_valid,
+/* Minutes until temp_c falls to RELOAD_TARGET_C at the current fall rate.
+ * rate_cpm is degC per minute and negative while falling. */
+reload_status_t reload_estimate(float temp_c, float rate_cpm, bool rate_valid,
                                 float *minutes);
 
 #endif /* FM_ZONE_H */

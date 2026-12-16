@@ -29,7 +29,7 @@ typedef struct {
     float rate_fast_cpm; /* degC per minute */
 
     bool rate_slow_valid;
-    float rate_slow_cpm; /* degC per 5 minutes */
+    float rate_slow_cp5m; /* degC per 5 minutes, not per minute */
 
     zone_t zone;
     uint32_t zone_dwell_ms;

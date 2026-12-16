@@ -117,13 +117,13 @@ static void draw_rates(gfx_t *g, const app_state_t *st)
 {
     char fast[16], slow[16];
     fmt_rate(fast, sizeof fast, st->rate_fast_cpm, st->rate_fast_valid);
-    fmt_rate(slow, sizeof slow, st->rate_slow_cpm, st->rate_slow_valid);
+    fmt_rate(slow, sizeof slow, st->rate_slow_cp5m, st->rate_slow_valid);
 
     gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "RATE " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
     gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "RATE " DEG "C/5MIN", COL_DIM, GFX_TRANSPARENT, 1);
     gfx_text_c(g, L_COL1_CX, L_RATE_VAL_Y, fast, rate_col(st->rate_fast_cpm, st->rate_fast_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
-    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cpm, st->rate_slow_valid),
+    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cp5m, st->rate_slow_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
 }
 

@@ -30,13 +30,17 @@ void engine_publish(const engine_t *e, app_state_t *out, uint32_t now_ms)
 
     /* rates are stale while the sensor is faulted, so stop showing them */
     out->rate_fast_valid = !e->sensor_fault && re_fast(&e->rate, &out->rate_fast_cpm);
-    out->rate_slow_valid = !e->sensor_fault && re_slow(&e->rate, &out->rate_slow_cpm);
+    out->rate_slow_valid = !e->sensor_fault && re_slow(&e->rate, &out->rate_slow_cp5m);
 
     out->zone = e->zs.zone;
     out->zone_dwell_ms = zone_dwell_ms(&e->zs, now_ms);
 
-    out->reload = reload_estimate(out->temp_c, out->rate_fast_cpm,
-                                  out->rate_fast_valid && out->temp_valid,
+    /* The 5 min rate is the steadier predictor: a least squares slope over 300
+     * points is far less noisy than one over 60, so the estimate stops jumping.
+     * re_slow() is degC per RATE_SLOW_S seconds; reload_estimate() wants per minute. */
+    float slow_cpm = out->rate_slow_cp5m * (60.0f / (float)RATE_SLOW_S);
+    out->reload = reload_estimate(out->temp_c, slow_cpm,
+                                  out->rate_slow_valid && out->temp_valid,
                                   &out->reload_minutes);
 
     out->sensor_fault = e->sensor_fault;

@@ -78,7 +78,7 @@ static void apply_set(app_state_t *st, const char *spec, int *flash_phase, uint3
             st->rate_fast_cpm = (float)atof(val);
             st->rate_fast_valid = true;
         } else if (strcmp(key, "rate5") == 0) {
-            st->rate_slow_cpm = (float)atof(val);
+            st->rate_slow_cp5m = (float)atof(val);
             st->rate_slow_valid = true;
         } else if (strcmp(key, "dwell_s") == 0) {
             st->zone_dwell_ms = (uint32_t)(atof(val) * 1000.0);

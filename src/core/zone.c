@@ -43,14 +43,14 @@ uint32_t zone_dwell_ms(const zone_state_t *zs, uint32_t now_ms)
     return now_ms - zs->entered_ms;
 }
 
-reload_status_t reload_estimate(float temp_c, float rate_fast_cpm, bool rate_valid,
+reload_status_t reload_estimate(float temp_c, float rate_cpm, bool rate_valid,
                                 float *minutes)
 {
     *minutes = 0.0f;
     if (temp_c <= RELOAD_TARGET_C) return RELOAD_NOW;
-    if (!rate_valid || rate_fast_cpm > -RELOAD_FALL_MIN_CPM) return RELOAD_NONE;
+    if (!rate_valid || rate_cpm > -RELOAD_FALL_MIN_CPM) return RELOAD_NONE;
 
-    float m = (temp_c - RELOAD_TARGET_C) / -rate_fast_cpm;
+    float m = (temp_c - RELOAD_TARGET_C) / -rate_cpm;
     if (m > RELOAD_MAX_MIN) m = RELOAD_MAX_MIN;
     *minutes = m;
     return RELOAD_ESTIMATE;
