@@ -1,0 +1,105 @@
+# firemonitor
+
+Information/warning display for a wood stove, measuring exhaust temperature about
+6 inches above the flue outlet with a K-type thermocouple.
+
+The UI and all measurement logic run on the desktop now and move to an
+ESP32 + 2.8" 240x320 ILI9341 touch display later with a platform-layer swap only.
+
+## Build and run (macOS)
+
+```sh
+brew install raylib
+cmake -S . -B build && cmake --build build
+./build/firemonitor                 # live window: 480x640, 20C..600C sweep
+./build/firemonitor --selftest      # core math checks
+./build/firemonitor --shots-all     # render every UI state to shots/
+./tools/shots.sh                    # build + shots in one go
+```
+
+Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature.
+
+## What it shows
+
+| Panel | Content |
+|---|---|
+| Banner | Current zone, in its colour. Overfire blinks red. |
+| Big number | Exhaust temperature, median over the last 10 s |
+| Two columns | Rate of change, °C/min and °C/5min (least squares) |
+| Graph | Last hour (15 s per column) with the zone bands as horizontal bars |
+| Two columns | Time in the current zone, and the estimated reload time |
+| Bottom bar | The four zones to scale, with a marker at the live temperature |
+
+Reload estimate = minutes until the temperature falls out of the optimal zone at the
+current rate of fall: `(temp - 205C) / |rate per min|`. It shows `--` while the
+temperature is rising or flat, and `NOW` once it is already below the optimal zone.
+
+## Adjusting the temperature ranges
+
+Everything hangs off three numbers in `src/config.h`:
+
+```c
+#define ZONE_COLD_MAX_C     205.0f   /* Cold/Creosote below this */
+#define ZONE_OPTIMAL_MAX_C  370.0f   /* Optimal below this */
+#define ZONE_TOO_HOT_MAX_C  470.0f   /* Too Hot below this, above = Overfire */
+```
+
+Zone names, colours, graph bands, boundary lines and the bottom bar all derive from
+them. `GRAPH_MIN_C`/`GRAPH_MAX_C` set the graph's vertical scale, and the sampling,
+median window, rate windows and history span live in the same file. All screen
+geometry is in `src/ui/layout.h`.
+
+## Layout
+
+```
+src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
+              history ring, zone/dwell/reload, engine that publishes app_state_t
+src/gfx/      software renderer into an RGB565 framebuffer + the embedded 8x8 font
+src/ui/       dashboard layout and drawing, consumes app_state_t only
+src/platform/ sensor.h (shared driver contract) + desktop/ (raylib window, sweep
+              sensor, burn profiles, screenshot harness, selftest)
+```
+
+`core/`, `gfx/` and `ui/` never include raylib and are reused verbatim by the ESP32
+build. The app always draws into a 240x320 RGB565 buffer at 1x; the desktop window
+just uploads that buffer and blits it at 2x with nearest-neighbour filtering, so the
+preview is pixel-identical to the device. Porting means adding
+`src/platform/esp32/`: push the framebuffer to the ILI9341 over SPI, read the MAX6675
+over SPI behind `sensor_driver_t`, and provide `now_ms`. The 150 KB framebuffer fits
+in the ESP32's 520 KB SRAM.
+
+## Screenshot harness
+
+Rendering is pure software, so a screenshot is just the framebuffer written to disk:
+deterministic, no window manager, no screen-recording permission.
+
+```sh
+# a coherent state: replay a burn profile on a virtual clock, render at t=1800s
+./build/firemonitor --shot out.png --profile burn --at 1800
+
+# what the live window shows 50 minutes into its sweep
+./build/firemonitor --shot out.png --sweep --at 3000
+
+# override published values to check formatting and edge cases
+./build/firemonitor --shot out.png --profile toohot --at 600 \
+    --set temp=470 rate=+600.0 rate5=-999.0 dwell_s=7200 reload=185.5 flash=1
+
+./build/firemonitor --shot out.png --profile burn --at 900 --scale 1 --grid
+./build/firemonitor --shot-window out.png --profile burn --at 1800   # via the real window
+```
+
+`--shots-all` renders the whole matrix (each zone, both overfire blink phases, the
+exact 205/370/470 thresholds, startup with a partial graph, sensor fault, the widest
+and narrowest strings in every field, and three points along the live sweep) at both
+1x and 2x, and fails if the dashboard drew any pixel off screen. That clip counter is
+the automated layout check; the PNGs are for eyeballing.
+
+## Live sweep timing
+
+The window's triangle ramp runs on a virtual clock so it behaves like a real burn:
+`SWEEP_RATE_C_PER_MIN` (12) is the simulated ramp rate and `SWEEP_TIME_SCALE` (48) is
+how many simulated seconds pass per wall clock second. A full 20 → 600 → 20 °C cycle
+therefore takes ~97 simulated minutes — the rates read a plausible ±12 °C/min and
+±60 °C/5min, zone dwell counts up in minutes, and the hour graph fills with one burn
+curve — while still cycling in about two minutes of real time. The overfire blink is
+driven by the wall clock, so it stays at a readable 2 Hz regardless of the time scale.

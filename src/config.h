@@ -1,0 +1,66 @@
+#ifndef FIREMONITOR_CONFIG_H
+#define FIREMONITOR_CONFIG_H
+
+#include <stdint.h>
+
+/* ---------------- display ---------------- */
+#define SCREEN_W 240
+#define SCREEN_H 320
+#define WINDOW_SCALE 2
+
+/* ---------------- zones ----------------
+ * Zone i spans from the previous bound (or -inf for the first) up to this bound.
+ * Change these three numbers and every panel follows. */
+#define ZONE_COLD_MAX_C 205.0f     /* Cold/Creosote below this */
+#define ZONE_OPTIMAL_MAX_C 370.0f  /* Optimal below this */
+#define ZONE_TOO_HOT_MAX_C 470.0f  /* Too Hot below this; above = Overfire */
+#define ZONE_COUNT 4
+
+/* ---------------- signal processing ---------------- */
+#define SAMPLE_HZ 10           /* sensor sampling rate */
+#define MEDIAN_WINDOW_S 10     /* displayed temp = median over this span */
+#define RATE_FAST_S 60         /* degC per minute window */
+#define RATE_SLOW_S 300        /* degC per 5 minutes window */
+#define RE_MIN_POINTS 10       /* regression needs at least this many 1 Hz points */
+#define HISTORY_S 3600         /* graph history span */
+#define HISTORY_BUCKETS 240    /* one bucket per graph column */
+#define GRAPH_MIN_C 0.0f
+#define GRAPH_MAX_C 600.0f
+#define RELOAD_FALL_MIN_CPM 0.5f           /* ignore |rate| below this */
+#define RELOAD_TARGET_C ZONE_COLD_MAX_C    /* "exit optimal" threshold */
+#define RELOAD_MAX_MIN 999.0f
+
+/* ---------------- presentation ---------------- */
+#define FLASH_PERIOD_MS 500   /* overfire blink, half period */
+
+/* ---------------- live dev harness (desktop sweep) ----------------
+ * The sweep runs on a virtual clock: the engine sees SWEEP_TIME_SCALE simulated
+ * seconds for every wall clock second, so rates, zone dwell and the hour graph
+ * look like a real burn while a full cycle still passes in ~2 minutes.
+ * 12 degC/min over 20..600..600..20C = 96.7 simulated minutes per cycle. */
+#define SWEEP_MIN_C 20.0f
+#define SWEEP_MAX_C 600.0f
+#define SWEEP_RATE_C_PER_MIN 12.0f                       /* simulated ramp rate */
+#define SWEEP_RATE_C_PER_S (SWEEP_RATE_C_PER_MIN / 60.0f)
+#define SWEEP_TIME_SCALE 48.0f                           /* sim seconds per real second */
+#define SWEEP_NOISE_C 0.0f                               /* set > 0 to exercise the median filter */
+
+/* ---------------- RGB565 palette ---------------- */
+#define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+
+#define COL_BG RGB565(12, 12, 16)
+#define COL_FG RGB565(235, 235, 235)
+#define COL_DIM RGB565(120, 120, 130)
+
+#define COL_COLD RGB565(255, 220, 0)     /* yellow */
+#define COL_OPTIMAL RGB565(0, 230, 80)   /* green  */
+#define COL_TOO_HOT RGB565(255, 150, 0)  /* orange */
+#define COL_OVERFIRE RGB565(255, 40, 40) /* red    */
+
+/* graph band tints: same hue, low intensity */
+#define COL_COLD_DIM RGB565(52, 45, 0)
+#define COL_OPTIMAL_DIM RGB565(0, 48, 16)
+#define COL_TOO_HOT_DIM RGB565(52, 30, 0)
+#define COL_OVERFIRE_DIM RGB565(52, 8, 8)
+
+#endif /* FIREMONITOR_CONFIG_H */
