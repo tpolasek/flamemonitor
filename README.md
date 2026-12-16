@@ -26,7 +26,7 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Banner | Current zone, in its colour. Overfire blinks red. |
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour |
 | Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
-| Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary and the clock span it covers |
+| Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
 
 Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
@@ -97,7 +97,7 @@ Two Cozette quirks worth knowing before you change the UI:
   them without UTF-8 decoding. Add new ones to `EXTRA_CHARS` in `tools/genfont.py`.
 - lower case `m` is three stems with single-pixel arches, which reads as `III` at
   large scales. It is still legible at 1x and 2x, so the duration and reload units
-  use it (`23m`, `~4m`); check the render before scaling those fields up.
+  use it (`23m`, `4m`); check the render before scaling those fields up.
 
 `core/`, `gfx/` and `ui/` never include raylib and are reused verbatim by the ESP32
 build. The app always draws into a 240x320 RGB565 buffer at 1x; the desktop window

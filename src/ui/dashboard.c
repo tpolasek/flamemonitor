@@ -39,7 +39,7 @@ static void fmt_reload(char *buf, int cap, const app_state_t *st)
         snprintf(buf, (size_t)cap, "NOW");
         break;
     case RELOAD_ESTIMATE:
-        snprintf(buf, (size_t)cap, "~%um", (unsigned)(st->reload_minutes + 0.5f));
+        snprintf(buf, (size_t)cap, "%um", (unsigned)(st->reload_minutes + 0.5f));
         break;
     default:
         snprintf(buf, (size_t)cap, "--");
@@ -136,6 +136,22 @@ static void fmt_clock(char *buf, size_t cap, uint32_t day_s)
     snprintf(buf, cap, "%u:%02u%s", h12, (day_s / 60u) % 60u, (hour < 12u) ? "am" : "pm");
 }
 
+/* White text on a black chip: everything printed over the saturated bands uses this,
+ * because neither the dim greys nor an outline stay legible on all four hues.
+ * cap_y is the top of the digit ink, so the chip straddles that row. */
+static void draw_chip(gfx_t *g, int x, int cap_y, const char *s)
+{
+    int w = gfx_text_w(s, 1);
+    gfx_fill_rect(g, x, cap_y - L_CHIP_PAD_Y, w + L_CHIP_PAD_L + L_CHIP_PAD_R,
+                  FONT_CAP_H + 2 * L_CHIP_PAD_Y, L_CHIP_BG);
+    gfx_text(g, x + L_CHIP_PAD_L, L_TEXT_Y(cap_y, 1), s, L_CHIP_COL, GFX_TRANSPARENT, 1);
+}
+
+static int chip_w(const char *s)
+{
+    return gfx_text_w(s, 1) + L_CHIP_PAD_L + L_CHIP_PAD_R;
+}
+
 static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
 {
     char from[16], to[16];
@@ -191,12 +207,21 @@ static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
     for (int z = 0; z < ZONE_COUNT - 1; z++) {
         char label[12];
         snprintf(label, sizeof label, "%d" DEG "C", (int)ZONE_BOUND[z]);
-        int w = gfx_text_w(label, 1);
-        int y = graph_y_for(ZONE_BOUND[z]) - FONT_CAP_H / 2;
-        gfx_fill_rect(g, L_BOUND_X, y - L_BOUND_PAD_Y, w + L_BOUND_PAD_L + L_BOUND_PAD_R,
-                      FONT_CAP_H + 2 * L_BOUND_PAD_Y, L_BOUND_BG);
-        gfx_text(g, L_BOUND_X + L_BOUND_PAD_L, L_TEXT_Y(y, 1), label, L_BOUND_COL,
-                 GFX_TRANSPARENT, 1);
+        draw_chip(g, L_BOUND_X, graph_y_for(ZONE_BOUND[z]) - FONT_CAP_H / 2, label);
+    }
+
+    /* the live temperature beside the marker, clamped so it stays inside the plot
+     * when the reading is at either end of the scale */
+    if (st->temp_valid) {
+        char label[12];
+        snprintf(label, sizeof label, "%d" DEG "C", (int)(st->temp_c + 0.5f));
+        int cap_y = graph_y_for(st->temp_c) - FONT_CAP_H / 2;
+        int top = L_GRAPH_Y + L_CHIP_PAD_Y;
+        int bottom = L_GRAPH_Y + L_GRAPH_H - FONT_CAP_H - L_CHIP_PAD_Y;
+        if (cap_y < top) cap_y = top;
+        if (cap_y > bottom) cap_y = bottom;
+        int x = L_GRAPH_X + L_GRAPH_PLOT_W - L_MARKER_SIZE - 1 - chip_w(label);
+        draw_chip(g, x, cap_y, label);
     }
 }
 
