@@ -2,46 +2,62 @@
 #define FM_LAYOUT_H
 
 #include "config.h"
+#include "gfx/font.h"
 
-/* Every pixel of the 240x320 dashboard lives here. */
+/* Every pixel of the 240x320 dashboard lives here.
+ *
+ * Text is placed by the top of its cap ink (the *_CAP_Y values) rather than by
+ * the glyph cell top, so the numbers below mean what they say and survive a
+ * font swap: Cozette's cell is 13 rows tall but only 8 carry cap ink. */
+
+#define L_TEXT_Y(cap_y, scale) ((cap_y) - FONT_CAP_TOP * (scale))
 
 /* zone banner */
 #define L_BANNER_Y 0
 #define L_BANNER_H 24
 #define L_BANNER_SCALE 2
-#define L_BANNER_TEXT_Y 4
+#define L_BANNER_CAP_Y 4
+#define L_BANNER_TEXT_Y L_TEXT_Y(L_BANNER_CAP_Y, L_BANNER_SCALE)
 
 /* current temperature */
-#define L_TEMP_LABEL_Y 28
-#define L_TEMP_DIGIT_Y 38
-#define L_TEMP_SCALE 7
+#define L_TEMP_LABEL_CAP_Y 27
+#define L_TEMP_LABEL_Y L_TEXT_Y(L_TEMP_LABEL_CAP_Y, 1)
+#define L_TEMP_SCALE 6
+#define L_TEMP_CAP_Y 39
+#define L_TEMP_DIGIT_Y L_TEXT_Y(L_TEMP_CAP_Y, L_TEMP_SCALE)
 #define L_TEMP_UNIT_SCALE 2
 #define L_TEMP_UNIT_GAP 6
 
 /* rate row, two columns */
-#define L_RATE_LABEL_Y 92
-#define L_RATE_VAL_Y 102
+#define L_RATE_LABEL_CAP_Y 91
+#define L_RATE_LABEL_Y L_TEXT_Y(L_RATE_LABEL_CAP_Y, 1)
 #define L_RATE_VAL_SCALE 2
+#define L_RATE_CAP_Y 103
+#define L_RATE_VAL_Y L_TEXT_Y(L_RATE_CAP_Y, L_RATE_VAL_SCALE)
 #define L_COL1_CX 60
 #define L_COL2_CX 180
 
 /* history graph */
-#define L_GRAPH_LABEL_Y 120
-#define L_GRAPH_Y 128
-#define L_GRAPH_H 132
+#define L_GRAPH_LABEL_CAP_Y 123
+#define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)
+#define L_GRAPH_Y 133
+#define L_GRAPH_H 125
 #define L_GRAPH_W SCREEN_W
 #define L_GRAPH_X 0
 #define L_GRAPH_PLOT_W (L_GRAPH_W - 1) /* keep the frame's right border clear */
 #define L_MARKER_SIZE 5
 
 /* in-zone time / reload estimate */
-#define L_STAT_LABEL_Y 264
-#define L_STAT_VAL_Y 274
+#define L_STAT_LABEL_CAP_Y 262
+#define L_STAT_LABEL_Y L_TEXT_Y(L_STAT_LABEL_CAP_Y, 1)
 #define L_STAT_VAL_SCALE 2
+#define L_STAT_CAP_Y 274
+#define L_STAT_VAL_Y L_TEXT_Y(L_STAT_CAP_Y, L_STAT_VAL_SCALE)
 
 /* zone map bar */
 #define L_BAR_Y 294
 #define L_BAR_H 6
-#define L_BAR_LABEL_Y 304
+#define L_BAR_LABEL_CAP_Y 304
+#define L_BAR_LABEL_Y L_TEXT_Y(L_BAR_LABEL_CAP_Y, 1)
 
 #endif /* FM_LAYOUT_H */

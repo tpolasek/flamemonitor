@@ -54,11 +54,38 @@ geometry is in `src/ui/layout.h`.
 ```
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
               history ring, zone/dwell/reload, engine that publishes app_state_t
-src/gfx/      software renderer into an RGB565 framebuffer + the embedded 8x8 font
+src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only
 src/platform/ sensor.h (shared driver contract) + desktop/ (raylib window, sweep
               sensor, burn profiles, screenshot harness, selftest)
 ```
+
+## Font
+
+Text is [Cozette](https://github.com/the-moonwitch/Cozette) (MIT, see
+`src/gfx/LICENSE-Cozette`), a 6x13 bitmap font, embedded as a 1.2 KB table of
+printable ASCII plus `°`. `src/gfx/font.{h,c}` are generated - do not edit them:
+
+```sh
+curl -LO https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf
+python3 tools/genfont.py cozette.bdf src/gfx/font.h src/gfx/font.c
+```
+
+`tools/genfont.py` renders every glyph into a fixed cell (advance wide, ascent +
+descent tall) using each glyph's BBX offset, so all characters share one baseline
+and the renderer can blit cells without per-glyph metrics. The header it emits
+carries the metrics the layout depends on: `FONT_ADV` 6, cap height 8, cell height
+13, and `FONT_CAP_TOP`/`FONT_BASELINE` for placing text by its ink rather than by
+its cell.
+
+Two Cozette quirks worth knowing before you change the UI:
+
+- `4` and `q` **overhang their 6px cell by one column** into the next character's
+  left bearing, so the stored rows are 7 bits wide (`FONT_INK_COLS`) and `gfx_text`
+  paints every background cell before any ink, or the next cell would erase it.
+- lower case `m` is three stems with single-pixel arches, which reads as `III` once
+  scaled up. That is why the duration and reload units are upper case (`23M`,
+  `~4.4M`) - the rest of the UI is upper case anyway.
 
 `core/`, `gfx/` and `ui/` never include raylib and are reused verbatim by the ESP32
 build. The app always draws into a 240x320 RGB565 buffer at 1x; the desktop window

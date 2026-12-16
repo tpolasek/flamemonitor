@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-#include "gfx/font8x8.h"
+#include "gfx/font.h"
 
 void gfx_init(gfx_t *g, uint16_t *pix, int w, int h)
 {
@@ -78,19 +78,27 @@ int gfx_text_w(const char *s, int scale)
     int n = 0;
     while (s[n]) n++;
     if (n == 0) return 0;
-    return ((n - 1) * FONT_ADV + FONT_W) * scale;
+    return ((n - 1) * FONT_ADV + FONT_INK_W) * scale;
 }
 
 void gfx_text(gfx_t *g, int x, int y, const char *s, gfx_color fg, uint32_t bg, int scale)
 {
+    /* backgrounds first: the next character's cell would otherwise erase the
+     * one column some glyphs overhang into */
+    if (bg != GFX_TRANSPARENT) {
+        for (int i = 0; s[i]; i++) {
+            gfx_fill_rect(g, x + i * FONT_ADV * scale, y, FONT_ADV * scale, FONT_CELL_H * scale,
+                          (gfx_color)bg);
+        }
+    }
+
     int cx = x;
     for (int i = 0; s[i]; i++) {
-        const uint8_t *rows = FONT8X8[font_glyph_index((unsigned char)s[i])];
-        if (bg != GFX_TRANSPARENT) gfx_fill_rect(g, cx, y, FONT_ADV * scale, FONT_H * scale, (gfx_color)bg);
-        for (int r = 0; r < FONT_H; r++) {
+        const uint8_t *rows = FONT[font_glyph_index((unsigned char)s[i])];
+        for (int r = 0; r < FONT_CELL_H; r++) {
             uint8_t bits = rows[r];
             if (!bits) continue;
-            for (int col = 0; col < FONT_ADV; col++) {
+            for (int col = 0; col < FONT_INK_COLS; col++) {
                 if (bits & (1u << col)) gfx_fill_rect(g, cx + col * scale, y + r * scale, scale, scale, fg);
             }
         }

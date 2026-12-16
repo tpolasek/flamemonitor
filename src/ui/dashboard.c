@@ -36,10 +36,12 @@ static int bar_x_for(float t)
     return (int)((t - GRAPH_MIN_C) * (float)(SCREEN_W - 1) / (GRAPH_MAX_C - GRAPH_MIN_C) + 0.5f);
 }
 
+/* Units are upper case: Cozette's lower case 'm' is three stems with one pixel
+ * arches, which reads as "III" once it is scaled up. */
 static void fmt_duration(char *buf, int cap, uint32_t ms)
 {
-    if (ms < 60000u) snprintf(buf, (size_t)cap, "%us", (unsigned)(ms / 1000u));
-    else snprintf(buf, (size_t)cap, "%um", (unsigned)(ms / 60000u));
+    if (ms < 60000u) snprintf(buf, (size_t)cap, "%uS", (unsigned)(ms / 1000u));
+    else snprintf(buf, (size_t)cap, "%uM", (unsigned)(ms / 60000u));
 }
 
 static void fmt_reload(char *buf, int cap, const app_state_t *st)
@@ -49,8 +51,8 @@ static void fmt_reload(char *buf, int cap, const app_state_t *st)
         snprintf(buf, (size_t)cap, "NOW");
         break;
     case RELOAD_ESTIMATE:
-        if (st->reload_minutes < 9.95f) snprintf(buf, (size_t)cap, "~%.1fm", st->reload_minutes);
-        else snprintf(buf, (size_t)cap, "~%um", (unsigned)(st->reload_minutes + 0.5f));
+        if (st->reload_minutes < 9.95f) snprintf(buf, (size_t)cap, "~%.1fM", st->reload_minutes);
+        else snprintf(buf, (size_t)cap, "~%uM", (unsigned)(st->reload_minutes + 0.5f));
         break;
     default:
         snprintf(buf, (size_t)cap, "--");
@@ -89,11 +91,11 @@ static void draw_temp(gfx_t *g, const app_state_t *st)
     int uw = gfx_text_w(unit, L_TEMP_UNIT_SCALE);
     int total = dw + L_TEMP_UNIT_GAP + uw;
     int x = (SCREEN_W - total) / 2;
-    /* bottom align the unit with the digits (rows 0..6 carry ink) */
-    int unit_y = L_TEMP_DIGIT_Y + 7 * L_TEMP_SCALE - 7 * L_TEMP_UNIT_SCALE;
+    /* sit the unit on the same baseline as the digits */
+    int unit_y = L_TEMP_DIGIT_Y + FONT_BASELINE * (L_TEMP_SCALE - L_TEMP_UNIT_SCALE);
     gfx_color col = (st->zone == ZONE_OVERFIRE) ? COL_OVERFIRE : COL_FG;
 
-    gfx_text_c(g, SCREEN_W / 2, L_TEMP_LABEL_Y, "EXHAUST TEMP - 10s MEDIAN", COL_DIM,
+    gfx_text_c(g, SCREEN_W / 2, L_TEMP_LABEL_Y, "EXHAUST TEMP - 10S MEDIAN", COL_DIM,
                GFX_TRANSPARENT, 1);
     gfx_text(g, x, L_TEMP_DIGIT_Y, digits, col, GFX_TRANSPARENT, L_TEMP_SCALE);
     gfx_text(g, x + dw + L_TEMP_UNIT_GAP, unit_y, unit, COL_DIM, GFX_TRANSPARENT,
