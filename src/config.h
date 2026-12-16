@@ -44,6 +44,7 @@
 #define SWEEP_RATE_C_PER_S (SWEEP_RATE_C_PER_MIN / 60.0f)
 #define SWEEP_TIME_SCALE 48.0f                           /* sim seconds per real second */
 #define SWEEP_NOISE_C 0.0f                               /* set > 0 to exercise the median filter */
+#define DEMO_CLOCK_START_S (17u * 3600u)                 /* time of day the demo burn starts, 5:00pm */
 
 /* ---------------- RGB565 palette ---------------- */
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))

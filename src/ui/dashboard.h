@@ -6,7 +6,8 @@
 #include "core/engine.h"
 #include "gfx/gfx.h"
 
-/* Draws the whole dashboard. now_ms only drives the overfire flash. */
-void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms);
+/* Draws the whole dashboard. now_ms only drives the overfire flash; clock_s is the
+ * local time of day in seconds, which labels the graph's time span. */
+void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t clock_s);
 
 #endif /* FM_DASHBOARD_H */

@@ -50,7 +50,7 @@ static void replay(const shot_opts_t *opts, engine_t *e, app_state_t *st, uint32
     *now_ms = now;
 }
 
-static void apply_set(app_state_t *st, const char *spec, int *flash_phase)
+static void apply_set(app_state_t *st, const char *spec, int *flash_phase, uint32_t *clock_s)
 {
     if (!spec) return;
 
@@ -90,6 +90,8 @@ static void apply_set(app_state_t *st, const char *spec, int *flash_phase)
             st->sensor_fault = atoi(val) != 0;
         } else if (strcmp(key, "flash") == 0) {
             *flash_phase = atoi(val) ? 1 : 0;
+        } else if (strcmp(key, "clock_s") == 0) {
+            *clock_s = (uint32_t)atof(val) % 86400u;
         } else {
             fprintf(stderr, "shot: unknown override '%s'\n", key);
         }
@@ -144,7 +146,8 @@ static bool export_png(const char *path, const gfx_t *g, int scale)
     return ok;
 }
 
-void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_ms)
+void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_ms,
+                      uint32_t *clock_s)
 {
     /* static: st->hist points into this engine after publish */
     static engine_t engine;
@@ -152,22 +155,24 @@ void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_m
     int flash_phase = opts->flash_phase;
 
     replay(opts, &engine, st, &now_ms);
-    if (opts->set) apply_set(st, opts->set, &flash_phase);
+    uint32_t clock = (DEMO_CLOCK_START_S + now_ms / 1000u) % 86400u;
+    if (opts->set) apply_set(st, opts->set, &flash_phase, &clock);
 
     *draw_ms = (flash_phase >= 0) ? (flash_phase ? FLASH_PERIOD_MS : 0u) : now_ms;
+    *clock_s = clock;
 }
 
 int shot_render(const shot_opts_t *opts, int *clipped)
 {
     static uint16_t framebuffer[SCREEN_W * SCREEN_H];
     app_state_t st;
-    uint32_t draw_ms;
+    uint32_t draw_ms, clock_s;
 
-    shot_build_state(opts, &st, &draw_ms);
+    shot_build_state(opts, &st, &draw_ms, &clock_s);
 
     gfx_t g;
     gfx_init(&g, framebuffer, SCREEN_W, SCREEN_H);
-    dashboard_draw(&g, &st, draw_ms);
+    dashboard_draw(&g, &st, draw_ms, clock_s);
     if (clipped) *clipped = g.clipped;
     if (opts->grid) draw_grid(&g);
 
@@ -204,6 +209,8 @@ static const shot_case_t CASES[] = {
     {"fmt_wide", "overfire", 420,
      "temp=600 rate=+600.0 rate5=-999.0 dwell_s=11100 reload=185.5", 0},
     {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate5=+0.0 dwell_s=45", -1},
+    {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1},
+    {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1},
     {"sweep_600", "sweep", 600, NULL, -1},
     {"sweep_3000", "sweep", 3000, NULL, -1},
     {"sweep_4800", "sweep", 4800, NULL, -1},

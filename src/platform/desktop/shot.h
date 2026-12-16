@@ -18,8 +18,10 @@ typedef struct {
 } shot_opts_t;
 
 /* Builds the dashboard state for the options without rendering. draw_ms is the
- * timestamp to hand dashboard_draw() so the flash phase comes out as requested. */
-void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_ms);
+ * timestamp to hand dashboard_draw() so the flash phase comes out as requested, and
+ * clock_s is the time of day to label the graph with. */
+void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_ms,
+                      uint32_t *clock_s);
 
 /* 0 on success; *clipped receives pixels the dashboard drew off screen. */
 int shot_render(const shot_opts_t *opts, int *clipped);

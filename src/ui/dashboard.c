@@ -130,13 +130,23 @@ static void draw_rates(gfx_t *g, const app_state_t *st)
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
 }
 
-static void draw_graph(gfx_t *g, const app_state_t *st)
+/* "5:00pm" style clock label for a time of day given in seconds. */
+static void fmt_clock(char *buf, size_t cap, uint32_t day_s)
 {
-    char range[24];
-    snprintf(range, sizeof range, "%d-%d" DEG "C", (int)GRAPH_MIN_C, (int)GRAPH_MAX_C);
-    gfx_text(g, 2, L_GRAPH_LABEL_Y, "LAST HOUR", COL_DIM, GFX_TRANSPARENT, 1);
-    gfx_text(g, SCREEN_W - 2 - gfx_text_w(range, 1), L_GRAPH_LABEL_Y, range, COL_DIM,
-             GFX_TRANSPARENT, 1);
+    day_s %= 86400u;
+    unsigned hour = day_s / 3600u;
+    unsigned h12 = hour % 12u;
+    if (h12 == 0u) h12 = 12u;
+    snprintf(buf, cap, "%u:%02u%s", h12, (day_s / 60u) % 60u, (hour < 12u) ? "am" : "pm");
+}
+
+static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
+{
+    char span[48], from[16], to[16];
+    fmt_clock(from, sizeof from, clock_s + 86400u - (uint32_t)HISTORY_S);
+    fmt_clock(to, sizeof to, clock_s);
+    snprintf(span, sizeof span, "%s -> %s", from, to);
+    gfx_text(g, 2, L_GRAPH_LABEL_Y, span, COL_DIM, GFX_TRANSPARENT, 1);
 
     /* zone bands, in the same colours as the banner and the big number */
     float lo = GRAPH_MIN_C;
@@ -209,12 +219,12 @@ static void draw_stats(gfx_t *g, const app_state_t *st)
     gfx_text_c(g, L_COL2_CX, L_STAT_VAL_Y, reload, reload_col, GFX_TRANSPARENT, L_STAT_VAL_SCALE);
 }
 
-void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t clock_s)
 {
     gfx_clear(g, COL_BG);
     draw_banner(g, st, now_ms);
     draw_temp(g, st);
     draw_rates(g, st);
-    draw_graph(g, st);
+    draw_graph(g, st, clock_s);
     draw_stats(g, st);
 }

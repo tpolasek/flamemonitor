@@ -20,7 +20,7 @@
 #define L_BANNER_TEXT_Y L_TEXT_Y(L_BANNER_CAP_Y, L_BANNER_SCALE)
 
 /* current temperature */
-#define L_TEMP_SCALE 6
+#define L_TEMP_SCALE 8
 #define L_TEMP_CAP_Y 30
 #define L_TEMP_DIGIT_Y L_TEXT_Y(L_TEMP_CAP_Y, L_TEMP_SCALE)
 #define L_TEMP_UNIT_SCALE 2
@@ -29,29 +29,29 @@
                                   * L_TEMP_UNIT_GAP moves only the unit */
 
 /* rate row, two columns */
-#define L_RATE_LABEL_CAP_Y 82
+#define L_RATE_LABEL_CAP_Y 99
 #define L_RATE_LABEL_Y L_TEXT_Y(L_RATE_LABEL_CAP_Y, 1)
 #define L_RATE_VAL_SCALE 2
-#define L_RATE_CAP_Y 94
+#define L_RATE_CAP_Y 111
 #define L_RATE_VAL_Y L_TEXT_Y(L_RATE_CAP_Y, L_RATE_VAL_SCALE)
 #define L_COL1_CX 60
 #define L_COL2_CX 180
 
 /* history graph */
-#define L_GRAPH_LABEL_CAP_Y 114
+#define L_GRAPH_LABEL_CAP_Y 131
 #define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)
-#define L_GRAPH_Y 124
-#define L_GRAPH_H 156
+#define L_GRAPH_Y 141
+#define L_GRAPH_H 117
 #define L_GRAPH_W SCREEN_W
 #define L_GRAPH_X 0
 #define L_GRAPH_PLOT_W (L_GRAPH_W - 1) /* keep the frame's right border clear */
 #define L_MARKER_SIZE 5
 
 /* in-zone time / reload estimate */
-#define L_STAT_LABEL_CAP_Y 284
+#define L_STAT_LABEL_CAP_Y 262
 #define L_STAT_LABEL_Y L_TEXT_Y(L_STAT_LABEL_CAP_Y, 1)
 #define L_STAT_VAL_SCALE 2
-#define L_STAT_CAP_Y 296
+#define L_STAT_CAP_Y 274
 #define L_STAT_VAL_Y L_TEXT_Y(L_STAT_CAP_Y, L_STAT_VAL_SCALE)
 
 /* zone boundary temperatures, each on a tab at the graph's left edge */

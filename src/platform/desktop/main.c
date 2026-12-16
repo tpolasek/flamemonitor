@@ -34,6 +34,13 @@ static void usage(void)
            "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature\n");
 }
 
+/* The demo burn starts at DEMO_CLOCK_START_S and runs on the virtual clock, so the
+ * graph's time label follows the simulated burn rather than the wall clock. */
+static uint32_t demo_clock_s(uint32_t sim_ms)
+{
+    return (DEMO_CLOCK_START_S + sim_ms / 1000u) % 86400u;
+}
+
 static Image framebuffer_image(void)
 {
     Image img;
@@ -96,7 +103,7 @@ static int run_live(void)
         }
 
         engine_publish(&engine, &st, sim_ms);
-        dashboard_draw(&g, &st, wall_ms);
+        dashboard_draw(&g, &st, wall_ms, demo_clock_s(sim_ms));
         UpdateTexture(tex, framebuffer);
         blit(tex);
     }
@@ -109,12 +116,12 @@ static int run_live(void)
 static int run_window_shot(const shot_opts_t *opts)
 {
     app_state_t st;
-    uint32_t draw_ms;
-    shot_build_state(opts, &st, &draw_ms);
+    uint32_t draw_ms, clock_s;
+    shot_build_state(opts, &st, &draw_ms, &clock_s);
 
     gfx_t g;
     gfx_init(&g, framebuffer, SCREEN_W, SCREEN_H);
-    dashboard_draw(&g, &st, draw_ms);
+    dashboard_draw(&g, &st, draw_ms, clock_s);
     if (opts->grid) {
         /* the grid is a headless-only aid, so keep it out of the window path */
         fprintf(stderr, "shot-window: --grid is headless only, rendering without a window\n");
