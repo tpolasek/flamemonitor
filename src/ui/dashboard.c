@@ -105,8 +105,7 @@ static void draw_temp(gfx_t *g, const app_state_t *st)
     const char *unit = DEG "C";
     int dw = gfx_text_w(digits, L_TEMP_SCALE);
     int uw = gfx_text_w(unit, L_TEMP_UNIT_SCALE);
-    int total = dw + L_TEMP_UNIT_TUCK + uw;
-    int x = (SCREEN_W - total) / 2;
+    int x = (SCREEN_W - (dw + L_TEMP_UNIT_GAP + uw)) / 2;
     /* sit the unit on the same baseline as the digits */
     int unit_y = L_TEMP_DIGIT_Y + FONT_BASELINE * (L_TEMP_SCALE - L_TEMP_UNIT_SCALE);
     gfx_color col = st->temp_valid ? ZONE_COL[st->zone] : COL_FG;
@@ -142,11 +141,12 @@ static void fmt_clock(char *buf, size_t cap, uint32_t day_s)
 
 static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
 {
-    char span[48], from[16], to[16];
+    char from[16], to[16];
     fmt_clock(from, sizeof from, clock_s + 86400u - (uint32_t)HISTORY_S);
     fmt_clock(to, sizeof to, clock_s);
-    snprintf(span, sizeof span, "%s -> %s", from, to);
-    gfx_text(g, 2, L_GRAPH_LABEL_Y, span, COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text(g, 2, L_GRAPH_LABEL_Y, from, COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text(g, SCREEN_W - 2 - gfx_text_w(to, 1), L_GRAPH_LABEL_Y, to, COL_DIM,
+             GFX_TRANSPARENT, 1);
 
     /* zone bands, in the same colours as the banner and the big number */
     float lo = GRAPH_MIN_C;

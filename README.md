@@ -26,11 +26,17 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Banner | Current zone, in its colour. Overfire blinks red. |
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour |
 | Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
-| Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary |
+| Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
 
 Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
 drawn dark rather than white because the zone bands behind it are fully saturated.
+
+The graph's header is the wall clock span it covers: the start time sits at the left of
+the graph and the end time at the right, both computed from the time of day the platform
+hands `dashboard_draw()`. The desktop harness pretends the demo burn starts at
+`DEMO_CLOCK_START_S` and advances it on the virtual clock; the device build passes the
+real time from its RTC instead.
 
 Reload estimate = minutes until the temperature falls out of the optimal zone at the
 current rate of fall: `(temp - 205C) / |rate per min|`. It shows `--` while the
@@ -123,7 +129,8 @@ deterministic, no window manager, no screen-recording permission.
 
 `--shots-all` renders the whole matrix (each zone, both overfire blink phases, the
 exact 205/370/470 thresholds, startup with a partial graph, sensor fault, the widest
-and narrowest strings in every field, and three points along the live sweep) at both
+and narrowest strings in every field, both 12-hour clock boundaries, and three points
+along the live sweep) at both
 1x and 2x, and fails if the dashboard drew any pixel off screen. That clip counter is
 the automated layout check; the PNGs are for eyeballing.
 
