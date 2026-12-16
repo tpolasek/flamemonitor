@@ -7,8 +7,11 @@
 #include <sys/stat.h>
 
 #include "config.h"
+
+#define DEG "\xB0"
 #include "core/engine.h"
 #include "core/zone.h"
+#include "gfx/font.h"
 #include "gfx/gfx.h"
 #include "platform/desktop/profile.h"
 #include "platform/sensor.h"
@@ -180,6 +183,30 @@ void shot_render_frame(uint16_t *fb, const app_state_t *st, uint32_t draw_ms,
     if (clipped) *clipped = g.clipped;
 }
 
+/* What the preview shows while the device would be blanked. On the hardware the
+ * backlight is off and this is literally nothing, but an all black window looks
+ * exactly like a hung app, so it says so and shows the reading it is still taking. */
+void shot_render_asleep(uint16_t *fb, const app_state_t *st)
+{
+    static uint16_t band[SCREEN_W * FB_BAND_H];
+    char line[32];
+    if (st->temp_valid) {
+        snprintf(line, sizeof line, "ASLEEP   %d" DEG "C", (int)(st->temp_c + 0.5f));
+    } else {
+        snprintf(line, sizeof line, "ASLEEP");
+    }
+
+    gfx_t g;
+    gfx_init(&g, band, SCREEN_W, FB_BAND_H);
+    int y = (SCREEN_H - FONT_CELL_H) / 2;
+    for (int row = 0; row < SCREEN_H; row += FB_BAND_H) {
+        gfx_set_band(&g, row);
+        gfx_clear(&g, COL_BG);
+        gfx_text_c(&g, SCREEN_W / 2, y, line, COL_DIM, GFX_TRANSPARENT, 1);
+        memcpy(fb + (size_t)row * SCREEN_W, band, sizeof band);
+    }
+}
+
 int shot_render(const shot_opts_t *opts, int *clipped)
 {
     static uint16_t framebuffer[SCREEN_W * SCREEN_H];
@@ -187,7 +214,8 @@ int shot_render(const shot_opts_t *opts, int *clipped)
     uint32_t draw_ms, clock_s;
 
     shot_build_state(opts, &st, &draw_ms, &clock_s);
-    shot_render_frame(framebuffer, &st, draw_ms, clock_s, opts->grid, clipped);
+    if (opts->asleep) shot_render_asleep(framebuffer, &st);
+    else shot_render_frame(framebuffer, &st, draw_ms, clock_s, opts->grid, clipped);
 
     if (!export_png(opts->out, framebuffer, (opts->scale == 2) ? 2 : 1)) {
         fprintf(stderr, "shot: failed to write %s\n", opts->out);
@@ -202,31 +230,33 @@ typedef struct {
     unsigned at_s;
     const char *set;
     int flash;
+    bool asleep;
 } shot_case_t;
 
 static const shot_case_t CASES[] = {
-    {"startup_30", "startup", 30, NULL, -1},
-    {"startup_90", "startup", 90, NULL, -1},
-    {"cold", "burn", 60, NULL, -1},
-    {"rising", "burn", 420, NULL, -1},
-    {"optimal", "burn", 900, NULL, -1},
-    {"falling", "burn", 1800, NULL, -1},
-    {"cooldown", "cooldown", 1800, NULL, -1},
-    {"toohot", "toohot", 600, NULL, -1},
-    {"overfire_a", "overfire", 420, NULL, 0},
-    {"overfire_b", "overfire", 420, NULL, 1},
-    {"fault", "fault", 1200, NULL, -1},
-    {"boundary_205", "burn", 900, "temp=205.0 rate=-2.0 dwell_s=60", -1},
-    {"boundary_370", "burn", 900, "temp=370.0 rate=+2.0 dwell_s=60", -1},
-    {"boundary_470", "overfire", 420, "temp=470.0 rate=+2.0 dwell_s=60", 0},
+    {"startup_30", "startup", 30, NULL, -1, false},
+    {"startup_90", "startup", 90, NULL, -1, false},
+    {"cold", "burn", 60, NULL, -1, false},
+    {"rising", "burn", 420, NULL, -1, false},
+    {"optimal", "burn", 900, NULL, -1, false},
+    {"falling", "burn", 1800, NULL, -1, false},
+    {"cooldown", "cooldown", 1800, NULL, -1, false},
+    {"toohot", "toohot", 600, NULL, -1, false},
+    {"overfire_a", "overfire", 420, NULL, 0, false},
+    {"overfire_b", "overfire", 420, NULL, 1, false},
+    {"fault", "fault", 1200, NULL, -1, false},
+    {"boundary_205", "burn", 900, "temp=205.0 rate=-2.0 dwell_s=60", -1, false},
+    {"boundary_370", "burn", 900, "temp=370.0 rate=+2.0 dwell_s=60", -1, false},
+    {"boundary_470", "overfire", 420, "temp=470.0 rate=+2.0 dwell_s=60", 0, false},
     {"fmt_wide", "overfire", 420,
-     "temp=600 rate=+600.0 rate5=-999.0 dwell_s=11100 reload=185.5", 0},
-    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate5=+0.0 dwell_s=45", -1},
-    {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1},
-    {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1},
-    {"sweep_600", "sweep", 600, NULL, -1},
-    {"sweep_3000", "sweep", 3000, NULL, -1},
-    {"sweep_4800", "sweep", 4800, NULL, -1},
+     "temp=600 rate=+600.0 rate5=-999.0 dwell_s=11100 reload=185.5", 0, false},
+    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate5=+0.0 dwell_s=45", -1, false},
+    {"asleep", "burn", 900, "temp=33", -1, true},
+    {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1, false},
+    {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1, false},
+    {"sweep_600", "sweep", 600, NULL, -1, false},
+    {"sweep_3000", "sweep", 3000, NULL, -1, false},
+    {"sweep_4800", "sweep", 4800, NULL, -1, false},
 };
 
 #define CASE_COUNT ((int)(sizeof CASES / sizeof CASES[0]))
@@ -251,6 +281,7 @@ int shot_render_all(const char *outdir)
             o.scale = scale;
             o.grid = false;
             o.flash_phase = CASES[i].flash;
+            o.asleep = CASES[i].asleep;
             o.set = CASES[i].set;
             if (shot_render(&o, &clipped) != 0) return -1;
             total += clipped;

@@ -6,6 +6,7 @@
 #include "config.h"
 #include "core/engine.h"
 #include "core/history.h"
+#include "core/idle.h"
 #include "core/rate_est.h"
 #include "core/temp_filter.h"
 #include "core/zone.h"
@@ -149,6 +150,48 @@ static void test_engine(void)
     check("fault clears the temperature", !st.temp_valid);
 }
 
+static void test_idle(void)
+{
+    idle_state_t id;
+    idle_init(&id);
+
+    check("a lit fire runs", idle_update(&id, true, 300.0f, 1000u) == IDLE_RUN);
+    check("a cold flue still runs at first",
+          idle_update(&id, true, 20.0f, 2000u) == IDLE_RUN);
+    check("cold for 59 minutes still runs",
+          idle_update(&id, true, 20.0f, 5599u) == IDLE_RUN);
+    check("cold for an hour dozes off",
+          idle_update(&id, true, 20.0f, 5600u) == IDLE_SLEEP);
+    check("still cold on the next poll dozes again",
+          idle_update(&id, true, 20.0f, 5660u) == IDLE_SLEEP);
+    check("a warm reading wakes it",
+          idle_update(&id, true, 41.0f, 5720u) == IDLE_WAKE);
+    check("staying warm just runs",
+          idle_update(&id, true, 41.0f, 5780u) == IDLE_RUN);
+
+    /* the hour is measured from the last time the flue was warm, so a stove flapping
+     * around the threshold as it dies down is not left alone too early */
+    idle_init(&id);
+    idle_update(&id, true, 20.0f, 0u);
+    check("half an hour cold is not enough",
+          idle_update(&id, true, 20.0f, 1800u) == IDLE_RUN);
+    check("a brief relight restarts the hour",
+          idle_update(&id, true, 60.0f, 1801u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 1802u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 1802u + IDLE_AFTER_S - 1u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 1802u + IDLE_AFTER_S) == IDLE_SLEEP);
+
+    /* a fault is not evidence the fire is out, and it also restarts the hour */
+    idle_init(&id);
+    idle_update(&id, true, 20.0f, 0u);
+    check("a sensor fault keeps the device awake",
+          idle_update(&id, false, 0.0f, 7200u) == IDLE_RUN);
+    check("the fault restarted the off timer",
+          idle_update(&id, true, 20.0f, 7201u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 7201u + IDLE_AFTER_S - 1u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 7201u + IDLE_AFTER_S) == IDLE_SLEEP);
+}
+
 int selftest_run(void)
 {
     failures = 0;
@@ -164,6 +207,8 @@ int selftest_run(void)
     test_dwell();
     printf("history buffer\n");
     test_history();
+    printf("idle watchdog\n");
+    test_idle();
     printf("engine\n");
     test_engine();
 

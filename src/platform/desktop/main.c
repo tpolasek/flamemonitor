@@ -6,7 +6,9 @@
 
 #include "config.h"
 #include "core/engine.h"
+#include "core/idle.h"
 #include "platform/desktop/sensor_sweep.h"
+#include "platform/power.h"
 #include "platform/desktop/shot.h"
 #include "platform/desktop/selftest.h"
 #include "platform/sensor.h"
@@ -76,6 +78,12 @@ static int run_live(void)
     app_state_t st;
     engine_init(&engine);
 
+    const power_driver_t *power = power_driver();
+    idle_state_t idle;
+    idle_init(&idle);
+    idle_action_t idle_last = IDLE_RUN;
+    bool asleep = false;
+
     uint32_t next_sample = 0;
     while (!WindowShouldClose()) {
         double wall_s = GetTime();
@@ -98,7 +106,31 @@ static int run_live(void)
         }
 
         engine_publish(&engine, &st, sim_ms);
-        shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
+
+        /* the desktop cannot sleep, so this only logs the decisions; on the device the
+         * driver parks here and the loop resumes on the next poll */
+        idle_action_t act = idle_update(&idle, st.temp_valid, st.temp_c, sim_ms / 1000u);
+        if (act != idle_last) {
+            fprintf(stderr, "power: %s\n",
+                   (act == IDLE_SLEEP) ? "flue cold for an hour, dozing"
+                                       : (act == IDLE_WAKE) ? "flue warm again, resuming"
+                                                            : "running");
+            idle_last = act;
+        }
+        if (act == IDLE_SLEEP) power->sleep_for(IDLE_POLL_S);
+
+        /* the panel is blanked for the whole doze, not just at the transition, so the
+         * display follows the action rather than the log */
+        if (act == IDLE_SLEEP && !asleep) {
+            power->display_off();
+            asleep = true;
+        } else if (asleep && act != IDLE_SLEEP) {
+            power->display_on();
+            asleep = false;
+        }
+
+        if (asleep) shot_render_asleep(framebuffer, &st);
+        else shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
         UpdateTexture(tex, framebuffer);
         blit(tex);
     }
@@ -174,6 +206,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--set") == 0) opts.set = next_arg(argc, argv, &i, a);
         else if (strcmp(a, "--flash") == 0) opts.flash_phase = atoi(next_arg(argc, argv, &i, a));
         else if (strcmp(a, "--grid") == 0) opts.grid = true;
+        else if (strcmp(a, "--asleep") == 0) opts.asleep = true;
         else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
             usage();
             return 0;

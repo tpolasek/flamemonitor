@@ -62,12 +62,14 @@ screen geometry is in `src/ui/layout.h`.
 
 ```
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
-              history ring, zone/dwell/reload, engine that publishes app_state_t
+              history ring, zone/dwell/reload, idle watchdog, engine that publishes
+              app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
               procedural flame in flame.c
-src/platform/ sensor.h (shared driver contract) + desktop/ (raylib window, sweep
-              sensor, burn profiles, screenshot harness, selftest)
+src/platform/ sensor.h and power.h (shared driver contracts) + desktop/ (raylib
+              window, sweep sensor, no-op power driver, burn profiles, screenshot
+              harness, selftest)
 ```
 
 ## Font
@@ -137,6 +139,56 @@ build costs on a 4 MB part. Pushing 150 KB to the panel over SPI at 40 MHz takes
 about 35 ms, so full redraws top out near 25 fps - comfortably above the flame's
 12 fps flicker.
 
+
+## Idle watchdog
+
+`core/idle.c` watches for a fire that has gone out. Once the flue has stayed at or
+below `IDLE_OFF_C` (40) for `IDLE_AFTER_S` (an hour), the device stops driving the
+display and only wakes every `IDLE_POLL_S` (60 s) to re-check the temperature; the
+first reading back above 40 C wakes it fully. The hour is measured from the last time
+the flue was warm, so a stove flapping around the threshold as it dies down is not
+left alone early. A sensor fault is not treated as evidence the fire is out: the
+device stays awake and shows the fault rather than sleeping through it.
+
+The policy is pure C and fully covered by `--selftest`. The actual sleeping lives
+behind `platform/power.h`, mirroring `sensor_driver_t`: the desktop driver is a no-op
+that reports it cannot sleep, so the live window only logs the transitions -
+
+```
+power: flue cold for an hour, dozing
+power: flue warm again, resuming
+```
+
+- and the ESP32 build supplies the other three: `sleep_for()` on a timed deep sleep,
+plus `display_off()`/`display_on()` to blank and restore the panel. Blanking is the
+whole point of the exercise - the backlight is 20-80 mA against the controller's
+10-20 uA in sleep - and the display follows the action for the entire doze rather than
+blinking once at the transition. The desktop cannot blank a raylib window, so its
+drivers are no-ops and the preview draws an `ASLEEP <temp>` screen instead, because an
+all black window is indistinguishable from a hung app. That screen is `asleep_2x.png`
+in the shot matrix.
+
+Three things matter when porting it:
+
+- **No external RTC chip is needed.** The ESP32's own RTC timer keeps counting through
+  deep sleep and resets only on power loss, which is exactly the clock the off timer
+  wants. Its source is the internal ~150 kHz RC oscillator unless the board populates
+  a 32 kHz crystal, so expect a few percent of drift - irrelevant against a one hour
+  threshold, but not against a wall clock.
+- **Time of day is a different clock.** The graph header's `5:00pm -> 6:00pm` needs
+  SNTP over WiFi, and after a cold boot it is wrong until that sync lands. Store the
+  offset in RTC slow memory across sleeps, or accept a stale label for the first second
+  after wake.
+- **`idle_update()` takes elapsed seconds rather than uptime, and a raw reading rather
+  than the engine's 10 s median.** A deep sleep resets the uptime clock, so an uptime
+  based off timer would never reach an hour; and a device that has just woken has no
+  warmed up filter to publish from.
+
+To watch it doze in the live window, hold the sweep cold with `SPACE` (or nudge it
+down with `DOWN`) and wait - the virtual clock keeps running while the sweep is
+paused, so a simulated hour passes in about 75 real seconds. The transitions are
+logged to stderr, which is unbuffered; logging them to stdout instead means nothing
+appears when output is redirected or the process is killed.
 
 ## Screenshot harness
 

@@ -34,6 +34,14 @@
 #define RELOAD_TARGET_C ZONE_COLD_MAX_C    /* "exit optimal" threshold */
 #define RELOAD_MAX_MIN 999.0f
 
+/* ---------------- idle ----------------
+ * Once the flue has stayed below IDLE_OFF_C for IDLE_AFTER_S the device stops
+ * driving the display and only wakes every IDLE_POLL_S to re-check the temperature.
+ * The first reading back above IDLE_OFF_C wakes it fully. */
+#define IDLE_OFF_C 40.0f     /* at or below this the fire counts as out */
+#define IDLE_AFTER_S 3600u   /* cold for this long before the device dozes off */
+#define IDLE_POLL_S 60u      /* while dozing, wake and re-check this often */
+
 /* ---------------- presentation ---------------- */
 #define FLASH_PERIOD_MS 500   /* overfire blink, half period */
 
