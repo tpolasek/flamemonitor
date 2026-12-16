@@ -41,23 +41,25 @@
 #define L_GRAPH_LABEL_CAP_Y 114
 #define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)
 #define L_GRAPH_Y 124
-#define L_GRAPH_H 134
+#define L_GRAPH_H 156
 #define L_GRAPH_W SCREEN_W
 #define L_GRAPH_X 0
 #define L_GRAPH_PLOT_W (L_GRAPH_W - 1) /* keep the frame's right border clear */
 #define L_MARKER_SIZE 5
 
 /* in-zone time / reload estimate */
-#define L_STAT_LABEL_CAP_Y 262
+#define L_STAT_LABEL_CAP_Y 284
 #define L_STAT_LABEL_Y L_TEXT_Y(L_STAT_LABEL_CAP_Y, 1)
 #define L_STAT_VAL_SCALE 2
-#define L_STAT_CAP_Y 274
+#define L_STAT_CAP_Y 296
 #define L_STAT_VAL_Y L_TEXT_Y(L_STAT_CAP_Y, L_STAT_VAL_SCALE)
 
-/* zone map bar */
-#define L_BAR_Y 294
-#define L_BAR_H 6
-#define L_BAR_LABEL_CAP_Y 304
-#define L_BAR_LABEL_Y L_TEXT_Y(L_BAR_LABEL_CAP_Y, 1)
+/* zone boundary temperatures, each on a tab at the graph's left edge */
+#define L_BOUND_X (L_GRAPH_X + 1)
+#define L_BOUND_PAD_Y 1
+#define L_BOUND_PAD_L 1
+#define L_BOUND_PAD_R 4
+#define L_BOUND_BG COL_BG
+#define L_BOUND_COL COL_FG
 
 #endif /* FM_LAYOUT_H */

@@ -26,13 +26,6 @@ static int graph_y_for(float t)
     return L_GRAPH_Y + (int)(f * (float)(L_GRAPH_H - 1) + 0.5f);
 }
 
-static int bar_x_for(float t)
-{
-    if (t < GRAPH_MIN_C) t = GRAPH_MIN_C;
-    if (t > GRAPH_MAX_C) t = GRAPH_MAX_C;
-    return (int)((t - GRAPH_MIN_C) * (float)(SCREEN_W - 1) / (GRAPH_MAX_C - GRAPH_MIN_C) + 0.5f);
-}
-
 /* Units are upper case: Cozette's lower case 'm' is three stems with one pixel
  * arches, which reads as "III" once it is scaled up. */
 static void fmt_duration(char *buf, int cap, uint32_t ms)
@@ -145,7 +138,7 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
     gfx_text(g, SCREEN_W - 2 - gfx_text_w(range, 1), L_GRAPH_LABEL_Y, range, COL_DIM,
              GFX_TRANSPARENT, 1);
 
-    /* zone bands, in the same colours as the bar along the bottom */
+    /* zone bands, in the same colours as the banner and the big number */
     float lo = GRAPH_MIN_C;
     for (int z = 0; z < ZONE_COUNT; z++) {
         int yt = graph_y_for(ZONE_BOUND[z]);
@@ -185,6 +178,19 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
         int mx = L_GRAPH_X + L_GRAPH_PLOT_W - 1 - half;
         gfx_fill_rect(g, mx - half, y - half, L_MARKER_SIZE, L_MARKER_SIZE, trace);
     }
+
+    /* the temperature each band boundary sits at, on a tab at the graph's left
+     * edge, straddling the boundary line */
+    for (int z = 0; z < ZONE_COUNT - 1; z++) {
+        char label[8];
+        snprintf(label, sizeof label, "%d", (int)ZONE_BOUND[z]);
+        int w = gfx_text_w(label, 1);
+        int y = graph_y_for(ZONE_BOUND[z]) - FONT_CAP_H / 2;
+        gfx_fill_rect(g, L_BOUND_X, y - L_BOUND_PAD_Y, w + L_BOUND_PAD_L + L_BOUND_PAD_R,
+                      FONT_CAP_H + 2 * L_BOUND_PAD_Y, L_BOUND_BG);
+        gfx_text(g, L_BOUND_X + L_BOUND_PAD_L, L_TEXT_Y(y, 1), label, L_BOUND_COL,
+                 GFX_TRANSPARENT, 1);
+    }
 }
 
 static void draw_stats(gfx_t *g, const app_state_t *st)
@@ -203,25 +209,6 @@ static void draw_stats(gfx_t *g, const app_state_t *st)
     gfx_text_c(g, L_COL2_CX, L_STAT_VAL_Y, reload, reload_col, GFX_TRANSPARENT, L_STAT_VAL_SCALE);
 }
 
-static void draw_zone_bar(gfx_t *g, const app_state_t *st)
-{
-    for (int z = 0; z < ZONE_COUNT; z++) {
-        int x = bar_x_for((z == 0) ? GRAPH_MIN_C : ZONE_BOUND[z - 1]);
-        int x_end = (z == ZONE_COUNT - 1) ? SCREEN_W : bar_x_for(ZONE_BOUND[z]);
-        gfx_fill_rect(g, x, L_BAR_Y, x_end - x, L_BAR_H, ZONE_COL[z]);
-    }
-
-    for (int z = 0; z < ZONE_COUNT - 1; z++) {
-        char label[8];
-        snprintf(label, sizeof label, "%d", (int)ZONE_BOUND[z]);
-        gfx_text_c(g, bar_x_for(ZONE_BOUND[z]), L_BAR_LABEL_Y, label, COL_DIM, GFX_TRANSPARENT, 1);
-    }
-
-    if (st->temp_valid) {
-        gfx_vline(g, bar_x_for(st->temp_c), L_BAR_Y - 2, L_BAR_H + 4, COL_FG);
-    }
-}
-
 void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
 {
     gfx_clear(g, COL_BG);
@@ -230,5 +217,4 @@ void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
     draw_rates(g, st);
     draw_graph(g, st);
     draw_stats(g, st);
-    draw_zone_bar(g, st);
 }

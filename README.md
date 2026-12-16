@@ -26,9 +26,8 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Banner | Current zone, in its colour. Overfire blinks red. |
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour |
 | Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
-| Graph | Last hour (15 s per column) with the zone bands as horizontal bars |
+| Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary |
 | Two columns | Time in the current zone, and the estimated reload time |
-| Bottom bar | The four zones to scale, with a marker at the live temperature |
 
 Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
 drawn dark rather than white because the zone bands behind it are fully saturated.
@@ -47,10 +46,10 @@ Everything hangs off three numbers in `src/config.h`:
 #define ZONE_TOO_HOT_MAX_C  470.0f   /* Too Hot below this, above = Overfire */
 ```
 
-Zone names, colours, graph bands, boundary lines and the bottom bar all derive from
-them. `GRAPH_MIN_C`/`GRAPH_MAX_C` set the graph's vertical scale, and the sampling,
-median window, rate windows and history span live in the same file. All screen
-geometry is in `src/ui/layout.h`.
+Zone names, colours, graph bands and the boundary labels inside the graph all derive
+from them. `GRAPH_MIN_C`/`GRAPH_MAX_C` set the graph's vertical scale, and the
+sampling, median window, rate windows and history span live in the same file. All
+screen geometry is in `src/ui/layout.h`.
 
 ## Layout
 
