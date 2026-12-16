@@ -16,7 +16,14 @@ import sys
 
 FIRST_CHAR = 32
 LAST_CHAR = 126
-EXTRA_CHARS = [0xB0]  # degree sign, used by every temperature label
+
+# Glyphs beyond ASCII, as (codepoint, byte alias, name). The alias is a single
+# byte so C strings can address the glyph without UTF-8 decoding.
+EXTRA_CHARS = [
+    (0x00B0, 0xB0, "degree"),
+    (0x25B4, 0x80, "triangle up"),  # small up pointing triangle, 5x5
+    (0x25BE, 0x81, "triangle down"),  # small down pointing triangle, 5x5
+]
 
 
 def parse_bdf(path):
@@ -61,7 +68,7 @@ def main():
     src, header_path, source_path = sys.argv[1:]
 
     glyphs = parse_bdf(src)
-    wanted = list(range(FIRST_CHAR, LAST_CHAR + 1)) + EXTRA_CHARS
+    wanted = list(range(FIRST_CHAR, LAST_CHAR + 1)) + [cp for cp, _a, _n in EXTRA_CHARS]
     missing = [hex(c) for c in wanted if c not in glyphs]
     if missing:
         sys.exit("font is missing codepoints: %s" % ", ".join(missing))
@@ -95,9 +102,16 @@ def main():
     table = []
     for c in wanted:
         rows = cell_rows(glyphs[c], ascent, cell_h)
-        label = chr(c) if c != 0xB0 else "deg"
+        label = chr(c) if 32 <= c <= 126 else "x%02X" % c
         body = ",".join("0x%02X" % v for v in rows)
-        table.append("    /* %3d %-3s */ {%s}," % (c, label, body))
+        table.append("    /* %3d %-4s */ {%s}," % (c, label, body))
+
+    aliases = ",".join("0x%02X" % a for _cp, a, _n in EXTRA_CHARS)
+    alias_defines = "\n".join(
+        "#define FONT_CHAR_%s 0x%02X /* U+%04X %s */"
+        % (name.upper().replace(" ", "_"), alias, cp, name)
+        for cp, alias, name in EXTRA_CHARS
+    )
 
     header = """#ifndef FM_FONT_H
 #define FM_FONT_H
@@ -121,8 +135,11 @@ def main():
 #define FONT_FIRST_CHAR %d
 #define FONT_LAST_CHAR %d
 #define FONT_ASCII_COUNT (FONT_LAST_CHAR - FONT_FIRST_CHAR + 1)
-#define FONT_DEGREE_CHAR 0xB0 /* '°' sits in the slot after ASCII */
-#define FONT_GLYPH_COUNT (FONT_ASCII_COUNT + 1)
+#define FONT_EXTRA_COUNT %d
+#define FONT_GLYPH_COUNT (FONT_ASCII_COUNT + FONT_EXTRA_COUNT)
+
+/* Glyphs beyond ASCII, addressed by these single byte aliases in C strings. */
+%s
 
 /* One byte per cell row, row 0 on top, bit 0 = leftmost column. */
 extern const uint8_t FONT[FONT_GLYPH_COUNT][FONT_CELL_H];
@@ -141,11 +158,15 @@ int font_glyph_index(int ch);
         cap_h,
         FIRST_CHAR,
         LAST_CHAR,
+        len(EXTRA_CHARS),
+        alias_defines,
     )
 
     source = """%s
 
 #include "gfx/font.h"
+
+static const uint16_t FONT_EXTRA_ALIAS[FONT_EXTRA_COUNT] = {%s};
 
 const uint8_t FONT[FONT_GLYPH_COUNT][FONT_CELL_H] = {
 %s
@@ -153,12 +174,15 @@ const uint8_t FONT[FONT_GLYPH_COUNT][FONT_CELL_H] = {
 
 int font_glyph_index(int ch)
 {
-    if (ch == FONT_DEGREE_CHAR) return FONT_ASCII_COUNT;
+    for (int i = 0; i < FONT_EXTRA_COUNT; i++) {
+        if (ch == FONT_EXTRA_ALIAS[i]) return FONT_ASCII_COUNT + i;
+    }
     if (ch < FONT_FIRST_CHAR || ch > FONT_LAST_CHAR) return 0;
     return ch - FONT_FIRST_CHAR;
 }
 """ % (
         "\n".join("/* " + line + " */" for line in banner),
+        aliases,
         "\n".join(table),
     )
 

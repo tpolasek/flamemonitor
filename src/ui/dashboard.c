@@ -1,5 +1,6 @@
 #include "ui/dashboard.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,10 +16,6 @@ static const float ZONE_BOUND[ZONE_COUNT] = {
 
 static const gfx_color ZONE_COL[ZONE_COUNT] = {
     COL_COLD, COL_OPTIMAL, COL_TOO_HOT, COL_OVERFIRE
-};
-
-static const gfx_color ZONE_COL_DIM[ZONE_COUNT] = {
-    COL_COLD_DIM, COL_OPTIMAL_DIM, COL_TOO_HOT_DIM, COL_OVERFIRE_DIM
 };
 
 static int graph_y_for(float t)
@@ -60,6 +57,32 @@ static void fmt_reload(char *buf, int cap, const app_state_t *st)
     }
 }
 
+/* A degree sign and the trend triangles are single byte aliases into the font. */
+#define TRI_UP "\x80"
+#define TRI_DOWN "\x81"
+
+/* One decimal only for single digit rates: 5.0 reads better than 5, while
+ * 10.0 is noise next to 10. */
+static void fmt_rate(char *buf, int cap, float rate, bool valid)
+{
+    if (!valid) {
+        snprintf(buf, (size_t)cap, "--");
+        return;
+    }
+    const char *tri = (rate > RATE_FLAT_CPM)  ? TRI_UP
+                      : (rate < -RATE_FLAT_CPM) ? TRI_DOWN
+                                                : "";
+    snprintf(buf, (size_t)cap, "%s%+.*f", tri, (fabsf(rate) < 10.0f) ? 1 : 0, rate);
+}
+
+static gfx_color rate_col(float rate, bool valid)
+{
+    if (!valid) return COL_DIM;
+    if (rate > RATE_FLAT_CPM) return COL_RATE_UP;
+    if (rate < -RATE_FLAT_CPM) return COL_RATE_DOWN;
+    return COL_FG;
+}
+
 static void draw_banner(gfx_t *g, const app_state_t *st, uint32_t now_ms)
 {
     const char *name = zone_name(st->zone);
@@ -89,14 +112,12 @@ static void draw_temp(gfx_t *g, const app_state_t *st)
     const char *unit = DEG "C";
     int dw = gfx_text_w(digits, L_TEMP_SCALE);
     int uw = gfx_text_w(unit, L_TEMP_UNIT_SCALE);
-    int total = dw + L_TEMP_UNIT_GAP + uw;
+    int total = dw + L_TEMP_UNIT_TUCK + uw;
     int x = (SCREEN_W - total) / 2;
     /* sit the unit on the same baseline as the digits */
     int unit_y = L_TEMP_DIGIT_Y + FONT_BASELINE * (L_TEMP_SCALE - L_TEMP_UNIT_SCALE);
-    gfx_color col = (st->zone == ZONE_OVERFIRE) ? COL_OVERFIRE : COL_FG;
+    gfx_color col = st->temp_valid ? ZONE_COL[st->zone] : COL_FG;
 
-    gfx_text_c(g, SCREEN_W / 2, L_TEMP_LABEL_Y, "EXHAUST TEMP - 10S MEDIAN", COL_DIM,
-               GFX_TRANSPARENT, 1);
     gfx_text(g, x, L_TEMP_DIGIT_Y, digits, col, GFX_TRANSPARENT, L_TEMP_SCALE);
     gfx_text(g, x + dw + L_TEMP_UNIT_GAP, unit_y, unit, COL_DIM, GFX_TRANSPARENT,
              L_TEMP_UNIT_SCALE);
@@ -105,15 +126,15 @@ static void draw_temp(gfx_t *g, const app_state_t *st)
 static void draw_rates(gfx_t *g, const app_state_t *st)
 {
     char fast[16], slow[16];
-    if (st->rate_fast_valid) snprintf(fast, sizeof fast, "%+.1f", st->rate_fast_cpm);
-    else snprintf(fast, sizeof fast, "--");
-    if (st->rate_slow_valid) snprintf(slow, sizeof slow, "%+.1f", st->rate_slow_cpm);
-    else snprintf(slow, sizeof slow, "--");
+    fmt_rate(fast, sizeof fast, st->rate_fast_cpm, st->rate_fast_valid);
+    fmt_rate(slow, sizeof slow, st->rate_slow_cpm, st->rate_slow_valid);
 
     gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "RATE " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
     gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "RATE " DEG "C/5MIN", COL_DIM, GFX_TRANSPARENT, 1);
-    gfx_text_c(g, L_COL1_CX, L_RATE_VAL_Y, fast, COL_FG, GFX_TRANSPARENT, L_RATE_VAL_SCALE);
-    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, COL_FG, GFX_TRANSPARENT, L_RATE_VAL_SCALE);
+    gfx_text_c(g, L_COL1_CX, L_RATE_VAL_Y, fast, rate_col(st->rate_fast_cpm, st->rate_fast_valid),
+               GFX_TRANSPARENT, L_RATE_VAL_SCALE);
+    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cpm, st->rate_slow_valid),
+               GFX_TRANSPARENT, L_RATE_VAL_SCALE);
 }
 
 static void draw_graph(gfx_t *g, const app_state_t *st)
@@ -124,19 +145,14 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
     gfx_text(g, SCREEN_W - 2 - gfx_text_w(range, 1), L_GRAPH_LABEL_Y, range, COL_DIM,
              GFX_TRANSPARENT, 1);
 
-    /* zone bands */
+    /* zone bands, in the same colours as the bar along the bottom */
     float lo = GRAPH_MIN_C;
     for (int z = 0; z < ZONE_COUNT; z++) {
         int yt = graph_y_for(ZONE_BOUND[z]);
         int yb = graph_y_for(lo);
-        gfx_fill_rect(g, L_GRAPH_X, yt, L_GRAPH_W, yb - yt + 1, ZONE_COL_DIM[z]);
+        gfx_fill_rect(g, L_GRAPH_X, yt, L_GRAPH_W, yb - yt + 1, ZONE_COL[z]);
         lo = ZONE_BOUND[z];
     }
-
-    /* zone boundaries: green frames the ideal window, red marks the overfire line */
-    gfx_hline(g, L_GRAPH_X, graph_y_for(ZONE_COLD_MAX_C), L_GRAPH_W, COL_OPTIMAL);
-    gfx_hline(g, L_GRAPH_X, graph_y_for(ZONE_OPTIMAL_MAX_C), L_GRAPH_W, COL_OPTIMAL);
-    gfx_hline(g, L_GRAPH_X, graph_y_for(ZONE_TOO_HOT_MAX_C), L_GRAPH_W, COL_OVERFIRE);
 
     gfx_rect(g, L_GRAPH_X, L_GRAPH_Y, L_GRAPH_W, L_GRAPH_H, COL_DIM);
 
@@ -146,7 +162,9 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
     if (first < 0) first = 0;
     int pts = total - first;
 
-    /* newest sample always sits against the right edge */
+    /* newest sample always sits against the right edge; the trace is dark
+     * because the bands behind it are fully saturated */
+    const gfx_color trace = COL_BG;
     int x = L_GRAPH_X + (L_GRAPH_PLOT_W - pts);
     int prev_y = -1;
     for (int k = first; k < total; k++, x++) {
@@ -155,9 +173,9 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
         if (prev_y >= 0) {
             int a = (prev_y < y) ? prev_y : y;
             int b = (prev_y < y) ? y : prev_y;
-            gfx_vline(g, x, a, b - a + 1, COL_FG);
+            gfx_vline(g, x, a, b - a + 1, trace);
         }
-        gfx_fill_rect(g, x, y, 1, 1, COL_FG);
+        gfx_fill_rect(g, x, y, 1, 1, trace);
         prev_y = y;
     }
 
@@ -165,7 +183,7 @@ static void draw_graph(gfx_t *g, const app_state_t *st)
         int half = L_MARKER_SIZE / 2;
         int y = graph_y_for(st->temp_c);
         int mx = L_GRAPH_X + L_GRAPH_PLOT_W - 1 - half;
-        gfx_fill_rect(g, mx - half, y - half, L_MARKER_SIZE, L_MARKER_SIZE, ZONE_COL[st->zone]);
+        gfx_fill_rect(g, mx - half, y - half, L_MARKER_SIZE, L_MARKER_SIZE, trace);
     }
 }
 

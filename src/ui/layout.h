@@ -20,28 +20,28 @@
 #define L_BANNER_TEXT_Y L_TEXT_Y(L_BANNER_CAP_Y, L_BANNER_SCALE)
 
 /* current temperature */
-#define L_TEMP_LABEL_CAP_Y 27
-#define L_TEMP_LABEL_Y L_TEXT_Y(L_TEMP_LABEL_CAP_Y, 1)
 #define L_TEMP_SCALE 6
-#define L_TEMP_CAP_Y 39
+#define L_TEMP_CAP_Y 30
 #define L_TEMP_DIGIT_Y L_TEXT_Y(L_TEMP_CAP_Y, L_TEMP_SCALE)
 #define L_TEMP_UNIT_SCALE 2
-#define L_TEMP_UNIT_GAP 6
+#define L_TEMP_UNIT_GAP 14       /* drawn gap between the digits and the unit */
+#define L_TEMP_UNIT_TUCK 6       /* gap assumed when centreing, so widening
+                                  * L_TEMP_UNIT_GAP moves only the unit */
 
 /* rate row, two columns */
-#define L_RATE_LABEL_CAP_Y 91
+#define L_RATE_LABEL_CAP_Y 82
 #define L_RATE_LABEL_Y L_TEXT_Y(L_RATE_LABEL_CAP_Y, 1)
 #define L_RATE_VAL_SCALE 2
-#define L_RATE_CAP_Y 103
+#define L_RATE_CAP_Y 94
 #define L_RATE_VAL_Y L_TEXT_Y(L_RATE_CAP_Y, L_RATE_VAL_SCALE)
 #define L_COL1_CX 60
 #define L_COL2_CX 180
 
 /* history graph */
-#define L_GRAPH_LABEL_CAP_Y 123
+#define L_GRAPH_LABEL_CAP_Y 114
 #define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)
-#define L_GRAPH_Y 133
-#define L_GRAPH_H 125
+#define L_GRAPH_Y 124
+#define L_GRAPH_H 134
 #define L_GRAPH_W SCREEN_W
 #define L_GRAPH_X 0
 #define L_GRAPH_PLOT_W (L_GRAPH_W - 1) /* keep the frame's right border clear */

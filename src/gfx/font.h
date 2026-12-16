@@ -23,8 +23,13 @@
 #define FONT_FIRST_CHAR 32
 #define FONT_LAST_CHAR 126
 #define FONT_ASCII_COUNT (FONT_LAST_CHAR - FONT_FIRST_CHAR + 1)
-#define FONT_DEGREE_CHAR 0xB0 /* '°' sits in the slot after ASCII */
-#define FONT_GLYPH_COUNT (FONT_ASCII_COUNT + 1)
+#define FONT_EXTRA_COUNT 3
+#define FONT_GLYPH_COUNT (FONT_ASCII_COUNT + FONT_EXTRA_COUNT)
+
+/* Glyphs beyond ASCII, addressed by these single byte aliases in C strings. */
+#define FONT_CHAR_DEGREE 0xB0 /* U+00B0 degree */
+#define FONT_CHAR_TRIANGLE_UP 0x80 /* U+25B4 triangle up */
+#define FONT_CHAR_TRIANGLE_DOWN 0x81 /* U+25BE triangle down */
 
 /* One byte per cell row, row 0 on top, bit 0 = leftmost column. */
 extern const uint8_t FONT[FONT_GLYPH_COUNT][FONT_CELL_H];

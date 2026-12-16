@@ -24,11 +24,14 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Panel | Content |
 |---|---|
 | Banner | Current zone, in its colour. Overfire blinks red. |
-| Big number | Exhaust temperature, median over the last 10 s |
-| Two columns | Rate of change, °C/min and °C/5min (least squares) |
+| Big number | Exhaust temperature, median over the last 10 s, in the zone's colour |
+| Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Bottom bar | The four zones to scale, with a marker at the live temperature |
+
+Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
+drawn dark rather than white because the zone bands behind it are fully saturated.
 
 Reload estimate = minutes until the temperature falls out of the optimal zone at the
 current rate of fall: `(temp - 205C) / |rate per min|`. It shows `--` while the
@@ -64,7 +67,8 @@ src/platform/ sensor.h (shared driver contract) + desktop/ (raylib window, sweep
 
 Text is [Cozette](https://github.com/the-moonwitch/Cozette) (MIT, see
 `src/gfx/LICENSE-Cozette`), a 6x13 bitmap font, embedded as a 1.2 KB table of
-printable ASCII plus `°`. `src/gfx/font.{h,c}` are generated - do not edit them:
+printable ASCII plus `°` and the two trend triangles. `src/gfx/font.{h,c}` are
+generated - do not edit them:
 
 ```sh
 curl -LO https://github.com/the-moonwitch/Cozette/releases/download/v.1.30.0/cozette.bdf
@@ -83,6 +87,9 @@ Two Cozette quirks worth knowing before you change the UI:
 - `4` and `q` **overhang their 6px cell by one column** into the next character's
   left bearing, so the stored rows are 7 bits wide (`FONT_INK_COLS`) and `gfx_text`
   paints every background cell before any ink, or the next cell would erase it.
+- glyphs beyond ASCII (`°` and the trend triangles) are reached through single byte
+  aliases (`FONT_CHAR_DEGREE`, `FONT_CHAR_TRIANGLE_UP`, ...), so C strings can name
+  them without UTF-8 decoding. Add new ones to `EXTRA_CHARS` in `tools/genfont.py`.
 - lower case `m` is three stems with single-pixel arches, which reads as `III` once
   scaled up. That is why the duration and reload units are upper case (`23M`,
   `~4.4M`) - the rest of the UI is upper case anyway.

@@ -57,6 +57,11 @@
 #define COL_TOO_HOT RGB565(255, 150, 0)  /* orange */
 #define COL_OVERFIRE RGB565(255, 40, 40) /* red    */
 
+/* rate of change: rising is orange, falling is blue #6666FF */
+#define COL_RATE_UP COL_TOO_HOT
+#define COL_RATE_DOWN RGB565(0x66, 0x66, 0xFF)
+#define RATE_FLAT_CPM 0.05f /* below this the rate counts as flat */
+
 /* graph band tints: same hue, low intensity */
 #define COL_COLD_DIM RGB565(52, 45, 0)
 #define COL_OPTIMAL_DIM RGB565(0, 48, 16)
