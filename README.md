@@ -28,6 +28,7 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
+| Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |
 
 Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
 drawn dark rather than white because the zone bands behind it are fully saturated.
@@ -63,7 +64,8 @@ screen geometry is in `src/ui/layout.h`.
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
               history ring, zone/dwell/reload, engine that publishes app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
-src/ui/       dashboard layout and drawing, consumes app_state_t only
+src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
+              procedural flame in flame.c
 src/platform/ sensor.h (shared driver contract) + desktop/ (raylib window, sweep
               sensor, burn profiles, screenshot harness, selftest)
 ```

@@ -28,6 +28,7 @@ add_executable(firemonitor
   src/gfx/gfx.c
   src/gfx/font.c
   src/ui/dashboard.c
+  src/ui/flame.c
   src/platform/desktop/sensor_sweep.c
   src/platform/desktop/profile.c
   src/platform/desktop/shot.c

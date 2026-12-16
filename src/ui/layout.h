@@ -36,6 +36,18 @@
 #define L_COL1_CX 60
 #define L_COL2_CX 180
 
+/* the flame stands on the bottom edge, between the two stat columns. There is no
+ * fire at room temperature, it barely grows inside the optimal zone, then each zone
+ * past that climbs faster than the one before, until the flame is licking well up
+ * over the graph. Heights are at each zone's lower boundary, temperature ascending. */
+#define L_FLAME_CX 120
+#define L_FLAME_BASE_Y SCREEN_H
+#define L_FLAME_LIGHT_C 20.0f    /* at or below this the fire is out */
+#define L_FLAME_OPTIMAL_H 23.0f  /* at ZONE_COLD_MAX_C */
+#define L_FLAME_TOO_HOT_H 35.0f  /* at ZONE_OPTIMAL_MAX_C */
+#define L_FLAME_OVERFIRE_H 53.0f /* at ZONE_TOO_HOT_MAX_C */
+#define L_FLAME_MAX_H 82.0f      /* at GRAPH_MAX_C */
+
 /* history graph */
 #define L_GRAPH_LABEL_CAP_Y 146
 #define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)

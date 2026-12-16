@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "core/history.h"
+#include "ui/flame.h"
 #include "ui/layout.h"
 
 #define DEG "\xB0"
@@ -124,6 +125,36 @@ static void draw_rates(gfx_t *g, const app_state_t *st)
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
     gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cpm, st->rate_slow_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
+}
+
+/* Flame height at each zone boundary, interpolated linearly in between. The climb
+ * per degree roughly triples once the stove leaves the optimal zone, so the fire
+ * visibly takes off exactly when the readout starts warning. */
+static const float FLAME_T[5] = {
+    L_FLAME_LIGHT_C, ZONE_COLD_MAX_C, ZONE_OPTIMAL_MAX_C, ZONE_TOO_HOT_MAX_C, GRAPH_MAX_C
+};
+static const float FLAME_H[5] = {
+    0.0f, L_FLAME_OPTIMAL_H, L_FLAME_TOO_HOT_H, L_FLAME_OVERFIRE_H, L_FLAME_MAX_H
+};
+
+static float flame_height(float t)
+{
+    if (t <= FLAME_T[0]) return 0.0f;
+    for (int i = 1; i < 5; i++) {
+        if (t <= FLAME_T[i]) {
+            return FLAME_H[i - 1] + (FLAME_H[i] - FLAME_H[i - 1]) * (t - FLAME_T[i - 1])
+                                      / (FLAME_T[i] - FLAME_T[i - 1]);
+        }
+    }
+    return FLAME_H[4];
+}
+
+/* The flame is drawn after the graph so a hot fire licks up over it, but before the
+ * stats, so their text always stays on top of the widest flames. */
+static void draw_flame(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+{
+    if (!st->temp_valid) return;
+    flame_draw(g, L_FLAME_CX, L_FLAME_BASE_Y, (int)(flame_height(st->temp_c) + 0.5f), now_ms);
 }
 
 /* "5:00pm" style clock label for a time of day given in seconds. */
@@ -248,5 +279,6 @@ void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t c
     draw_temp(g, st);
     draw_rates(g, st);
     draw_graph(g, st, clock_s);
+    draw_flame(g, st, now_ms);
     draw_stats(g, st);
 }
