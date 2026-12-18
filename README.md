@@ -19,7 +19,8 @@ cmake -S . -B build && cmake --build build
 ./tools/shots.sh                    # build + shots in one go
 ```
 
-Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature.
+Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature,
+a mouse click stands in for a tap on the panel (swap graph/gauge, wake from idle).
 
 ## Build and flash (ESP32)
 
@@ -41,10 +42,34 @@ reads the chip every 250 ms and serves the cached value between reads while the 
 keeps sampling at `SAMPLE_HZ`; polling it faster would starve the conversion and freeze
 the reading at its boot value. The engine runs on the wall clock - a real flue cannot be
 accelerated - and an open thermocouple raises `fault`, which the big number's slot shows as
-`SENSOR FAULT`. The idle watchdog is left out (`core/idle.c` is not compiled in) until
-the deep sleep path is wanted, and the graph's clock label runs on `DEMO_CLOCK_START_S`
-because there is no SNTP yet. `main/ili9341.c` owns the panel wiring and its MADCTL
-rotation; the loop logs fps and free heap every 10 s.
+`SENSOR FAULT`. The idle watchdog puts the device into light sleep once the flue has been
+cold for `IDLE_AFTER_S` (see below), the graph's clock label runs on
+`DEMO_CLOCK_START_S` because there is no SNTP yet, and `main/ili9341.c` owns the panel
+wiring and its MADCTL rotation; the loop logs fps and free heap every 10 s.
+
+### Touch
+
+The panel's resistive touch is an XPT2046 (SCLK 25, MOSI 32, MISO 39, CS 33, pen IRQ 36)
+behind `touch_driver_t`, the way the MAX6675 sits behind `sensor_driver_t`. Its pins are a
+third set of SPI pins on a board with two free SPI hosts, both taken (HSPI for the panel,
+VSPI for the MAX6675), so `main/xpt2046.c` bit-bangs it: a press check is one 8 bit
+command and 16 clocks of reply, about 70 µs, and the position two more of the same, which
+is nothing next to the 35 ms pushing a frame costs. The clock runs at about 400 kHz against
+the chip's 2.5 MHz rating. Pressure on the chip's Z1 channel above 400 counts (12 bit)
+means a finger is down; the raw axes are scaled from the panel's 300..3800 usable span
+into screen pixels, with the axis swap and flips that the mounted panel needs
+(`TOUCH_SWAP_XY` etc. in the file). `core/tap.c` turns contact into taps: the first poll
+that sees a press is the tap, a finger held down never repeats, and a press within
+`TAP_REPEAT_MS` of the last tap is the same touch, because a resistive panel chatters as
+pressure varies.
+
+A tap does one of two things. On a running device it swaps the lower panel between the
+hour graph and the half gauge (`ui/gauge.c`): a 180° dial in the graph's slot with the four
+zones as wedges left to right - yellow, green, orange, red, each as wide as its
+temperature span - a slate bezel around them, and a red needle on a white hub pointing at
+the live temperature, dimming in step with the number's overfire blink and hidden on a
+sensor fault. On a dozing device it only wakes the display and restarts the idle
+countdown, leaving the view as it was, so the tap that wakes it does not also switch it.
 
 ### WiFi and MQTT
 
@@ -74,7 +99,9 @@ Bring up is event driven and never blocks the render loop: the station retries t
 on its own, the MQTT client (the `espressif/mqtt` managed component, pinned in
 `dependencies.lock`) reconnects every 5 s, and the heartbeat reports the link: `20 fps,
 191 KB free heap, wifi -41 dBm, mqtt up`. WiFi plus the MQTT client take about 90 KB of
-heap and the binary grows to 910 KB, leaving 11% of the 1 MB factory partition.
+heap and the binary grows to 958 KB, leaving 9% of the 1 MB factory partition. While the
+device dozes the link is down on purpose (light sleep powers the radio anyway), so the
+broker sees it go offline between polls and the far side shows the last retained value.
 
 To read it in Gladys: Settings -> Services -> MQTT pointed at the same broker
 (`mqtt://192.168.1.1:1883`, user `admin`), then the MQTT discovery page lists "Flue
@@ -87,6 +114,7 @@ monitor" with its temperature feature.
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
 | Two columns | `RATE 5MIN` and `RATE 15MIN`: the average rate of change over the last 5 and the last 15 minutes in °C/min (least squares over 1 Hz points), each with an up/down triangle and a `°C` suffix, orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
+| Gauge | In the graph's slot once the panel is tapped: a 180° dial with the zones as wedges left to right (yellow, green, orange, red, each as wide as its temperature span) in a slate bezel, and a red needle on a white hub at the live temperature. A second tap brings the graph back |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |
 | Border fire | A continuous ribbon of flame around all four screen edges, switched on the moment the burn leaves the optimal zone and deepening with temperature, with separate tongues standing on it; the corners flare where the ribbons meet. Every tongue has its own hashed shape, size, spacing and flicker rate, and the ribbon undulates on a slower clock, so the frame reads as one uneven fire rather than one flame copied around. In overfire the depth per degree roughly triples and the flicker runs at double speed. The big number and the bottom stats are drawn over the flames so the readings stay legible |
@@ -127,15 +155,16 @@ screen geometry is in `src/ui/layout.h`.
 
 ```
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
-              history ring, zone/dwell/reload, idle watchdog, engine that publishes
-              app_state_t
+              history ring, zone/dwell/reload, idle watchdog, tap detection, engine
+              that publishes app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
-              procedural flame and edge fire in flame.c
-src/platform/ sensor.h and power.h (shared driver contracts) + desktop/ (raylib
-              window, sweep sensor, no-op power driver, burn profiles, screenshot
-              harness, selftest) and esp32/ (ESP-IDF project: MAX6675 sensor, ILI9341
-              panel driver and the device render loop)
+              procedural flame and edge fire in flame.c and the half gauge in gauge.c
+src/platform/ sensor.h, touch.h and power.h (shared driver contracts) + desktop/
+              (raylib window, sweep sensor, mouse as the panel, no-op power driver,
+              burn profiles, screenshot harness, selftest) and esp32/ (ESP-IDF
+              project: MAX6675 sensor, XPT2046 touch, ILI9341 panel driver, light
+              sleep power driver and the device render loop)
 ```
 
 ## Font
@@ -211,52 +240,81 @@ about 35 ms, so full redraws top out near 25 fps - comfortably above the flame's
 ## Idle watchdog
 
 `core/idle.c` watches for a fire that has gone out. Once the flue has stayed at or
-below `IDLE_OFF_C` (40) for `IDLE_AFTER_S` (an hour), the device stops driving the
-display and only wakes every `IDLE_POLL_S` (60 s) to re-check the temperature; the
-first reading back above 40 C wakes it fully. The hour is measured from the last time
-the flue was warm, so a stove flapping around the threshold as it dies down is not
-left alone early. A sensor fault is not treated as evidence the fire is out: the
-device stays awake and shows the fault rather than sleeping through it.
+below `IDLE_OFF_C` (40) for `IDLE_AFTER_S`, the device stops driving the display and
+only wakes every `IDLE_POLL_S` (60 s) to re-check the temperature; the first reading
+back above 40 C wakes it fully. The count is measured from the last time the flue was
+warm, so a stove flapping around the threshold as it dies down is not left alone
+early. A sensor fault is not treated as evidence the fire is out: the device stays
+awake and shows the fault rather than sleeping through it. A tap on the panel wakes it
+too (`idle_touch()`), and restarts the count from the tap, so a display someone is
+looking at stays on for another full `IDLE_AFTER_S` even though the flue is still cold.
+
+`IDLE_AFTER_S` is set to **one minute** for now, so the doze can be tried on the bench
+without waiting for an hour; it goes back to `3600u` once the path has earned trust.
 
 The policy is pure C and fully covered by `--selftest`. The actual sleeping lives
 behind `platform/power.h`, mirroring `sensor_driver_t`: the desktop driver is a no-op
 that reports it cannot sleep, so the live window only logs the transitions -
 
 ```
-power: flue cold for an hour, dozing
-power: flue warm again, resuming
+power: flue cold for the threshold, dozing
+power: tapped, resuming
+power: running
 ```
 
-- and the ESP32 build supplies the other three: `sleep_for()` on a timed deep sleep,
-plus `display_off()`/`display_on()` to blank and restore the panel. Blanking is the
-whole point of the exercise - the backlight is 20-80 mA against the controller's
-10-20 uA in sleep - and the display follows the action for the entire doze rather than
-blinking once at the transition. The desktop cannot blank a raylib window, so its
-drivers are no-ops and the preview draws an `ASLEEP <temp>` screen instead, because an
-all black window is indistinguishable from a hung app. That screen is `asleep_2x.png`
-in the shot matrix.
+- and the ESP32 build (`main/power.c`) supplies the real one: `sleep_for()` on light
+sleep, plus `display_off()`/`display_on()` to blank and restore the panel. Blanking is
+the whole point of the exercise - the backlight is 20-80 mA against the controller's
+under a milliamp in sleep - and the display follows the action for the entire doze
+rather than blinking once at the transition. The desktop cannot blank a raylib window,
+so its drivers are no-ops and the preview draws an `ASLEEP <temp>` screen instead,
+because an all black window is indistinguishable from a hung app. That screen is
+`asleep_2x.png` in the shot matrix.
 
-Three things matter when porting it:
+On the device a doze looks like this in the log:
 
-- **No external RTC chip is needed.** The ESP32's own RTC timer keeps counting through
-  deep sleep and resets only on power loss, which is exactly the clock the off timer
-  wants. Its source is the internal ~150 kHz RC oscillator unless the board populates
-  a 32 kHz crystal, so expect a few percent of drift - irrelevant against a one hour
-  threshold, but not against a wall clock.
-- **Time of day is a different clock.** The graph header's `5:00pm -> 6:00pm` needs
-  SNTP over WiFi, and after a cold boot it is wrong until that sync lands. Store the
-  offset in RTC slow memory across sleeps, or accept a stale label for the first second
-  after wake.
-- **`idle_update()` takes elapsed seconds rather than uptime, and a raw reading rather
-  than the engine's 10 s median.** A deep sleep resets the uptime clock, so an uptime
-  based off timer would never reach an hour; and a device that has just woken has no
-  warmed up filter to publish from.
+```
+I (00:01:00.910) net: link down for the doze
+I (00:01:00.911) firemonitor: flue cold for 60s, dozing: poll every 60s
+I (00:02:00.976) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
+I (00:03:01.237) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
+```
+
+What it comes down to:
+
+- **Light sleep, not deep sleep.** RAM and the `esp_timer` clock survive light sleep,
+  so the loop resumes exactly where it parked - the engine, the history, the panel
+  driver and the idle state are all still there, and `now_ms` still reads wall time
+  because IDF corrects `esp_timer` for the time spent asleep on wake. Deep sleep would
+  be a reboot on every poll, with the panel bring-up, the 250 ms MAX6675 warm-up and a
+  cold engine each time. The power difference between the two is lost next to the
+  backlight and a 20 fps render loop. (Log timestamps come from the system timer for
+  the same reason: the FreeRTOS tick stops in light sleep, so tick stamps would read
+  minutes behind across a doze.)
+- **The doze sleeps in 100 ms slices** (`IDLE_TOUCH_POLL_MS`) and checks the panel
+  between them, so a tap ends it while the finger is still down rather than at the
+  next temperature poll. On top of that the XPT2046's pen interrupt line (GPIO 36) is
+  an ext0 wake source: the chip holds it low from a touch until a conversion reads it,
+  so a tap wakes the ESP32 at once. If the line ever wakes the chip without a touch
+  three times running - a board without its pull-up - the driver stops trusting it and
+  relies on the slices alone.
+- **WiFi and MQTT are stopped for the doze** (`net_suspend()`): light sleep powers the
+  radio down and the connection cannot survive it. A poll that finds the flue still
+  cold goes straight back to sleep without bringing the link up; a resume does, and
+  the first reading goes out as soon as the broker is back.
+- **The engine starts over on resume.** While dozing the loop feeds it one sample a
+  poll, so the 10 s median would take dozens of polls to notice a relight (the idle
+  watchdog runs on the raw reading for that reason) and the rate windows would blend
+  samples taken a minute apart into windows measured in seconds. Resuming re-inits it
+  exactly as at boot: `--` for ten seconds, then the number, rates appearing as their
+  windows fill, and the graph filling from the right.
+- **Time of day is still a different clock.** The graph header needs SNTP over WiFi,
+  which the device does not have yet.
 
 To watch it doze in the live window, hold the sweep cold with `SPACE` (or nudge it
-down with `DOWN`) and wait - the virtual clock keeps running while the sweep is
-paused, so a simulated hour passes in about 75 real seconds. The transitions are
-logged to stderr, which is unbuffered; logging them to stdout instead means nothing
-appears when output is redirected or the process is killed.
+down with `DOWN`) and wait a minute; a click on the window wakes it. The transitions
+are logged to stderr, which is unbuffered; logging them to stdout instead means
+nothing appears when output is redirected or the process is killed.
 
 ## Screenshot harness
 
@@ -274,14 +332,18 @@ deterministic, no window manager, no screen-recording permission.
 ./build/firemonitor --shot out.png --profile toohot --at 600 \
     --set temp=470 rate=+600.0 rate15=-999.0 dwell_s=7200 reload=185.5 flash=1
 
+# the gauge instead of the graph, as a tap would switch it
+./build/firemonitor --shot out.png --profile burn --at 900 --set temp=300 view=gauge
+
 ./build/firemonitor --shot out.png --profile burn --at 900 --scale 1 --grid
 ./build/firemonitor --shot-window out.png --profile burn --at 1800   # via the real window
 ```
 
 `--shots-all` renders the whole matrix (each zone, both overfire blink phases, the
 exact 205/370/470 thresholds, startup with a partial graph, sensor fault, the widest
-and narrowest strings in every field, both 12-hour clock boundaries, and three points
-along the live sweep) at both
+and narrowest strings in every field, both 12-hour clock boundaries, three points
+along the live sweep, and the gauge with its needle in every zone, in both blink
+phases, hidden on a fault and clamped at both ends of the scale) at both
 1x and 2x, and fails if the dashboard drew any pixel off screen. That clip counter is
 the automated layout check; the PNGs are for eyeballing.
 

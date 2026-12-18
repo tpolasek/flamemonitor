@@ -95,6 +95,8 @@ static void apply_set(app_state_t *st, const char *spec, int *flash_phase, uint3
             *flash_phase = atoi(val) ? 1 : 0;
         } else if (strcmp(key, "clock_s") == 0) {
             *clock_s = (uint32_t)atof(val) % 86400u;
+        } else if (strcmp(key, "view") == 0) {
+            st->view = (strcmp(val, "gauge") == 0) ? VIEW_GAUGE : VIEW_HISTORY;
         } else {
             fprintf(stderr, "shot: unknown override '%s'\n", key);
         }
@@ -157,6 +159,8 @@ void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_m
     uint32_t now_ms = 0;
     int flash_phase = opts->flash_phase;
 
+    /* engine_publish() leaves the view alone: it is the platform's to set */
+    memset(st, 0, sizeof *st);
     replay(opts, &engine, st, &now_ms);
     uint32_t clock = (DEMO_CLOCK_START_S + now_ms / 1000u) % 86400u;
     if (opts->set) apply_set(st, opts->set, &flash_phase, &clock);
@@ -251,6 +255,16 @@ static const shot_case_t CASES[] = {
     {"fmt_wide", "overfire", 420,
      "temp=600 rate=+600.0 rate15=-999.0 dwell_s=11100 reload=185.5", 0, false},
     {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate15=+0.0 dwell_s=45", -1, false},
+    /* the gauge, once a tap has switched to it: the needle in each zone, both
+     * overfire blink phases, no needle on a fault, and the clamped ends of the scale */
+    {"gauge_cold", "burn", 60, "temp=150 view=gauge", -1, false},
+    {"gauge_optimal", "burn", 900, "temp=300 view=gauge", -1, false},
+    {"gauge_toohot", "toohot", 600, "temp=420 view=gauge", -1, false},
+    {"gauge_overfire_a", "overfire", 420, "temp=520 view=gauge", 0, false},
+    {"gauge_overfire_b", "overfire", 420, "temp=520 view=gauge", 1, false},
+    {"gauge_fault", "fault", 1200, "view=gauge", -1, false},
+    {"gauge_min", "burn", 60, "temp=0 view=gauge", -1, false},
+    {"gauge_max", "overfire", 420, "temp=600 view=gauge", 0, false},
     {"asleep", "burn", 900, "temp=33", -1, true},
     {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1, false},
     {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1, false},

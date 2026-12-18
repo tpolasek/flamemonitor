@@ -20,6 +20,14 @@ typedef struct {
     bool sensor_fault;
 } engine_t;
 
+/* Which lower panel the dashboard shows. A tap on the panel switches it, so it is UI
+ * state rather than engine output: the platform sets it and engine_publish() leaves
+ * it alone. */
+typedef enum {
+    VIEW_HISTORY = 0, /* the hour graph */
+    VIEW_GAUGE,       /* the half gauge */
+} dash_view_t;
+
 /* Flat read model: the only thing the UI looks at. */
 typedef struct {
     bool temp_valid;
@@ -39,6 +47,8 @@ typedef struct {
 
     bool sensor_fault;
     const history_t *hist;
+
+    dash_view_t view;
 } app_state_t;
 
 void engine_init(engine_t *e);

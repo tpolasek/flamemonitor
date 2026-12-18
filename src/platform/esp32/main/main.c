@@ -10,10 +10,14 @@
 
 #include "config.h"
 #include "core/engine.h"
+#include "core/idle.h"
+#include "core/tap.h"
 #include "gfx/gfx.h"
 #include "platform/esp32/main/ili9341.h"
 #include "platform/esp32/main/net.h"
+#include "platform/power.h"
 #include "platform/sensor.h"
+#include "platform/touch.h"
 #include "ui/dashboard.h"
 
 #define SAMPLE_MS (1000 / SAMPLE_HZ)
@@ -21,6 +25,7 @@
  * without spinning the core for nothing. */
 #define FRAME_MS 50
 #define HEARTBEAT_S 10
+#define POLL_MS (IDLE_POLL_S * 1000u)
 
 static const char *TAG = "firemonitor";
 
@@ -37,22 +42,48 @@ static uint32_t demo_clock_s(uint32_t sim_ms)
     return (DEMO_CLOCK_START_S + sim_ms / 1000u) % 86400u;
 }
 
+/* Parks until the next temperature poll in slices no longer than IDLE_TOUCH_POLL_MS,
+ * checking the panel between them so a tap ends the doze while the finger is still
+ * down. If the chip cannot sleep, the slice is waited out instead so the loop does
+ * not spin against a blank panel. */
+static void doze(const touch_driver_t *touch, const power_driver_t *power)
+{
+    for (unsigned slept = 0; slept < POLL_MS; slept += IDLE_TOUCH_POLL_MS) {
+        unsigned slice = POLL_MS - slept;
+        if (slice > IDLE_TOUCH_POLL_MS) slice = IDLE_TOUCH_POLL_MS;
+        if (!power->sleep_for(slice)) {
+            vTaskDelay(pdMS_TO_TICKS(IDLE_TOUCH_POLL_MS));
+            return;
+        }
+        touch_point_t p;
+        if (touch->read(&p)) return;
+    }
+}
+
 void app_main(void)
 {
-    ESP_LOGI(TAG, "%dx%d in %d row bands, idle watchdog off", SCREEN_W, SCREEN_H,
-             FB_BAND_H);
+    const sensor_driver_t *drv = sensor_driver();
+    const touch_driver_t *touch = touch_driver();
+    const power_driver_t *power = power_driver();
+    idle_state_t idle;
+    tap_state_t tap;
+
+    ESP_LOGI(TAG, "%dx%d in %d row bands, idle after %us cold", SCREEN_W, SCREEN_H,
+             FB_BAND_H, (unsigned)IDLE_AFTER_S);
 
     ESP_ERROR_CHECK(ili9341_init());
 
-    const sensor_driver_t *drv = sensor_driver();
     /* a failed sensor still leaves the dashboard running with a fault on screen */
     drv->init();
+    touch->init();
 
     /* bring up is asynchronous: the panel and the sensor do not wait for the network */
     ESP_ERROR_CHECK(net_start());
 
     static gfx_t g;
     engine_init(&engine);
+    idle_init(&idle);
+    tap_init(&tap);
     gfx_init(&g, band, SCREEN_W, FB_BAND_H);
 
     const int64_t t0_us = esp_timer_get_time();
@@ -63,44 +94,94 @@ void app_main(void)
     float last_sent = 0.0f;
     unsigned frames = 0;
     bool backlit = false, layout_reported = false, was_online = false, have_sent = false;
+    bool asleep = false;
+    sensor_reading_t raw = {false, false, 0.0f};
 
     for (;;) {
         uint32_t now_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000);
 
-        /* skip ahead rather than catch up thousands of samples after a stall */
+        /* a tap wakes a dozing device and leaves the view as it was; otherwise it
+         * swaps the hour graph for the gauge */
+        touch_point_t point;
+        if (tap_update(&tap, touch->read(&point), now_ms)) {
+            if (idle_touch(&idle, now_ms / 1000u) == IDLE_WAKE) {
+                ESP_LOGI(TAG, "tap at (%d, %d), resuming", point.x, point.y);
+            } else {
+                st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
+                ESP_LOGI(TAG, "tap at (%d, %d), %s", point.x, point.y,
+                         (st.view == VIEW_GAUGE) ? "gauge" : "graph");
+            }
+        }
+
+        /* skip ahead rather than catch up thousands of samples after a stall - and
+         * after a 60 s doze, which is a stall by construction */
         if ((uint32_t)(now_ms - next_sample) > 5000u) next_sample = now_ms;
         while ((int32_t)(now_ms - next_sample) >= 0) {
             sensor_reading_t r;
-            if (drv->read(&r, next_sample)) engine_sample(&engine, &r, next_sample);
+            if (drv->read(&r, next_sample)) {
+                raw = r;
+                engine_sample(&engine, &r, next_sample);
+            }
             next_sample += SAMPLE_MS;
         }
         engine_publish(&engine, &st, now_ms);
 
-        for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
-            gfx_set_band(&g, y);
-            dashboard_draw(&g, &st, now_ms, demo_clock_s(now_ms));
-            ili9341_write(y, band, FB_BAND_H);
-        }
-        frames++;
+        /* the watchdog runs on the raw reading, not the 10 s median: a device that
+         * has been dozing feeds the filter one sample a poll, so the median would
+         * take many polls to notice a relight */
+        idle_action_t act = idle_update(&idle, raw.valid && !raw.fault, raw.celsius,
+                                        now_ms / 1000u);
 
-        /* the same layout self-check --shots-all runs on the desktop */
-        if (!layout_reported) {
-            layout_reported = true;
-            if (g.clipped) ESP_LOGW(TAG, "LAYOUT OVERFLOW: %d px drawn off screen", g.clipped);
-        }
-        /* only light the panel once a whole frame is on it */
-        if (!backlit) {
-            ili9341_backlight(true);
-            backlit = true;
+        /* the panel is blanked and the link dropped for the whole doze, not just at
+         * the transition, so they follow the action rather than the log */
+        if (act == IDLE_SLEEP && !asleep) {
+            power->display_off();
+            net_suspend();
+            asleep = true;
+            ESP_LOGI(TAG, "flue cold for %us, dozing: poll every %us", (unsigned)IDLE_AFTER_S,
+                     (unsigned)IDLE_POLL_S);
+        } else if (asleep && act != IDLE_SLEEP) {
+            power->display_on();
+            net_resume();
+            /* the engine would otherwise blend samples taken a minute apart into
+             * windows measured in seconds: it starts over, as it does at boot */
+            engine_init(&engine);
+            backlit = false; /* relight only once a whole frame is back on the panel */
+            asleep = false;
+            ESP_LOGI(TAG, "resuming");
         }
 
-        if (esp_timer_get_time() >= next_beat_us) {
+        /* nothing to push while the backlight is off */
+        if (!asleep) {
+            for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
+                gfx_set_band(&g, y);
+                dashboard_draw(&g, &st, now_ms, demo_clock_s(now_ms));
+                ili9341_write(y, band, FB_BAND_H);
+            }
+            frames++;
+
+            /* the same layout self-check --shots-all runs on the desktop */
+            if (!layout_reported) {
+                layout_reported = true;
+                if (g.clipped) ESP_LOGW(TAG, "LAYOUT OVERFLOW: %d px drawn off screen", g.clipped);
+            }
+            /* only light the panel once a whole frame is on it */
+            if (!backlit) {
+                ili9341_backlight(true);
+                backlit = true;
+            }
+        }
+
+        int64_t beat_us = esp_timer_get_time();
+        if (beat_us >= next_beat_us) {
             char link[40];
             net_status(link, sizeof link);
-            ESP_LOGI(TAG, "%u fps, %u KB free heap, %s", frames / HEARTBEAT_S,
-                     (unsigned)(esp_get_free_heap_size() / 1024), link);
+            ESP_LOGI(TAG, "%u fps, %u KB free heap, %s%s", frames / HEARTBEAT_S,
+                     (unsigned)(esp_get_free_heap_size() / 1024), link, asleep ? ", dozing" : "");
             frames = 0;
             next_beat_us += HEARTBEAT_S * 1000000LL;
+            /* a doze skips whole beats; do not replay them on resume */
+            if (beat_us >= next_beat_us) next_beat_us = beat_us + HEARTBEAT_S * 1000000LL;
         }
 
         /* publish the median, not the raw sample: on the heartbeat, or as soon as it
@@ -121,6 +202,11 @@ void app_main(void)
                 last_sent_ms = now_ms;
                 have_sent = true;
             }
+        }
+
+        if (asleep) {
+            doze(touch, power);
+            continue;
         }
 
         next_frame_us += FRAME_MS * 1000LL;

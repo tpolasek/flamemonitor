@@ -83,4 +83,22 @@
 /* the zone boundary temperatures sit against the graph's left edge */
 #define L_BOUND_X (L_GRAPH_X + 1)
 
+/* half gauge, drawn in the graph's slot once a tap switches to it: a 180 degree dial
+ * standing on the slot's bottom edge, zones left to right in temperature order, a
+ * slate bezel around them and a red needle on a white hub. Radii are from the
+ * pivot; the dial is as wide as the screen. */
+#define L_GAUGE_CX (SCREEN_W / 2)
+#define L_GAUGE_CY (L_GRAPH_Y + L_GRAPH_H - 8) /* leaves the stats their air */
+#define L_GAUGE_R (L_GAUGE_CY - L_GRAPH_Y)     /* the arc's top sits on L_GRAPH_Y */
+#define L_GAUGE_ZONE_R 95    /* outer edge of the zone wedges */
+#define L_GAUGE_INNER_R 67   /* inner edge of the wedges; the floor inside is dark */
+#define L_GAUGE_GAP_W 2      /* slate separator between neighbouring wedges */
+#define L_GAUGE_NEEDLE_R 58  /* the tip stays clear of the wedges so red never sits
+                              * on the red overfire band */
+#define L_GAUGE_NEEDLE_W 7   /* half width at the pivot, tapering to ... */
+#define L_GAUGE_NEEDLE_TIP_W 2
+#define L_GAUGE_HUB_R 26     /* white disc at the pivot, flat along the baseline */
+#define L_GAUGE_HUB_IN_R 16  /* slate disc the needle comes out of */
+#define L_GAUGE_HUB_DOT_R 4
+
 #endif /* FM_LAYOUT_H */

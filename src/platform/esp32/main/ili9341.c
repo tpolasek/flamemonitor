@@ -37,6 +37,7 @@
 #define CMD_PASET 0x2B
 #define CMD_RAMWR 0x2C
 #define CMD_MADCTL 0x36
+#define CMD_SLPIN 0x10
 #define CMD_SLPOUT 0x11
 #define CMD_DISPON 0x29
 
@@ -122,6 +123,20 @@ void ili9341_write(int y, uint16_t *pix, int rows)
 void ili9341_backlight(bool on)
 {
     gpio_set_level(PIN_BL, on ? 1 : 0);
+}
+
+void ili9341_sleep(bool on)
+{
+    if (on) {
+        /* dark first, or the panel's own shutdown would show on it */
+        gpio_set_level(PIN_BL, 0);
+        command(CMD_SLPIN, NULL, 0);
+        return;
+    }
+    /* frame memory is not retained across sleep in, and frame data is only accepted
+     * 120 ms after sleep out: the caller repaints once this returns */
+    command(CMD_SLPOUT, NULL, 0);
+    vTaskDelay(pdMS_TO_TICKS(120));
 }
 
 esp_err_t ili9341_init(void)

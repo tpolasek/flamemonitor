@@ -8,6 +8,7 @@
 #include "core/history.h"
 #include "core/idle.h"
 #include "core/rate_est.h"
+#include "core/tap.h"
 #include "core/temp_filter.h"
 #include "core/zone.h"
 
@@ -202,42 +203,94 @@ static void test_idle(void)
 {
     idle_state_t id;
     idle_init(&id);
+    const uint32_t off = 2000u; /* when the flue goes cold */
 
     check("a lit fire runs", idle_update(&id, true, 300.0f, 1000u) == IDLE_RUN);
-    check("a cold flue still runs at first",
-          idle_update(&id, true, 20.0f, 2000u) == IDLE_RUN);
-    check("cold for 59 minutes still runs",
-          idle_update(&id, true, 20.0f, 5599u) == IDLE_RUN);
-    check("cold for an hour dozes off",
-          idle_update(&id, true, 20.0f, 5600u) == IDLE_SLEEP);
+    check("a cold flue still runs at first", idle_update(&id, true, 20.0f, off) == IDLE_RUN);
+    check("cold for just under the threshold still runs",
+          idle_update(&id, true, 20.0f, off + IDLE_AFTER_S - 1u) == IDLE_RUN);
+    check("cold for the threshold dozes off",
+          idle_update(&id, true, 20.0f, off + IDLE_AFTER_S) == IDLE_SLEEP);
     check("still cold on the next poll dozes again",
-          idle_update(&id, true, 20.0f, 5660u) == IDLE_SLEEP);
+          idle_update(&id, true, 20.0f, off + IDLE_AFTER_S + IDLE_POLL_S) == IDLE_SLEEP);
     check("a warm reading wakes it",
-          idle_update(&id, true, 41.0f, 5720u) == IDLE_WAKE);
+          idle_update(&id, true, 41.0f, off + IDLE_AFTER_S + 2u * IDLE_POLL_S) == IDLE_WAKE);
     check("staying warm just runs",
-          idle_update(&id, true, 41.0f, 5780u) == IDLE_RUN);
+          idle_update(&id, true, 41.0f, off + IDLE_AFTER_S + 3u * IDLE_POLL_S) == IDLE_RUN);
 
-    /* the hour is measured from the last time the flue was warm, so a stove flapping
-     * around the threshold as it dies down is not left alone too early */
+    /* the threshold is measured from the last time the flue was warm, so a stove
+     * flapping around the threshold as it dies down is not left alone too early */
     idle_init(&id);
     idle_update(&id, true, 20.0f, 0u);
-    check("half an hour cold is not enough",
-          idle_update(&id, true, 20.0f, 1800u) == IDLE_RUN);
-    check("a brief relight restarts the hour",
-          idle_update(&id, true, 60.0f, 1801u) == IDLE_RUN &&
-              idle_update(&id, true, 20.0f, 1802u) == IDLE_RUN &&
-              idle_update(&id, true, 20.0f, 1802u + IDLE_AFTER_S - 1u) == IDLE_RUN &&
-              idle_update(&id, true, 20.0f, 1802u + IDLE_AFTER_S) == IDLE_SLEEP);
+    check("half the threshold cold is not enough",
+          idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u) == IDLE_RUN);
+    check("a brief relight restarts the count",
+          idle_update(&id, true, 60.0f, IDLE_AFTER_S / 2u + 1u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + 2u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + 2u + IDLE_AFTER_S - 1u) ==
+                  IDLE_RUN &&
+              idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + 2u + IDLE_AFTER_S) ==
+                  IDLE_SLEEP);
 
-    /* a fault is not evidence the fire is out, and it also restarts the hour */
+    /* a fault is not evidence the fire is out, and it also restarts the count */
     idle_init(&id);
     idle_update(&id, true, 20.0f, 0u);
     check("a sensor fault keeps the device awake",
-          idle_update(&id, false, 0.0f, 7200u) == IDLE_RUN);
+          idle_update(&id, false, 0.0f, 2u * IDLE_AFTER_S) == IDLE_RUN);
     check("the fault restarted the off timer",
-          idle_update(&id, true, 20.0f, 7201u) == IDLE_RUN &&
-              idle_update(&id, true, 20.0f, 7201u + IDLE_AFTER_S - 1u) == IDLE_RUN &&
-              idle_update(&id, true, 20.0f, 7201u + IDLE_AFTER_S) == IDLE_SLEEP);
+          idle_update(&id, true, 20.0f, 2u * IDLE_AFTER_S + 1u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 3u * IDLE_AFTER_S) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, 3u * IDLE_AFTER_S + 1u) == IDLE_SLEEP);
+}
+
+/* A tap on the panel counts as someone looking at it: the display comes back on
+ * and the countdown runs again from the tap, whether or not the flue has warmed. */
+static void test_idle_touch(void)
+{
+    idle_state_t id;
+    idle_init(&id);
+    idle_update(&id, true, 20.0f, 0u);
+
+    check("a tap while counting is not a wake", idle_touch(&id, IDLE_AFTER_S / 2u) == IDLE_RUN);
+    check("but the count starts over",
+          idle_update(&id, true, 20.0f, IDLE_AFTER_S) == IDLE_RUN);
+    check("and dozes a full threshold after the tap",
+          idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + IDLE_AFTER_S - 1u) == IDLE_RUN &&
+              idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + IDLE_AFTER_S) == IDLE_SLEEP);
+
+    check("a tap wakes a dozing device",
+          idle_touch(&id, IDLE_AFTER_S / 2u + IDLE_AFTER_S + 5u) == IDLE_WAKE);
+    check("the display comes back on",
+          idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + IDLE_AFTER_S + 6u) == IDLE_RUN);
+    check("still cold, it dozes again a threshold after the tap",
+          idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + 2u * IDLE_AFTER_S + 4u) ==
+              IDLE_RUN &&
+              idle_update(&id, true, 20.0f, IDLE_AFTER_S / 2u + 2u * IDLE_AFTER_S + 5u) ==
+                  IDLE_SLEEP);
+
+    /* a tap on a lit fire has nothing to restart */
+    idle_init(&id);
+    idle_update(&id, true, 300.0f, 0u);
+    check("a tap on a lit fire just runs", idle_touch(&id, 10u) == IDLE_RUN &&
+                                              idle_update(&id, true, 300.0f, 11u) == IDLE_RUN);
+}
+
+static void test_tap(void)
+{
+    tap_state_t t;
+    tap_init(&t);
+
+    check("no tap while untouched", !tap_update(&t, false, 0u));
+    check("the first press is a tap", tap_update(&t, true, 100u));
+    check("a finger held down is still one tap",
+          !tap_update(&t, true, 150u) && !tap_update(&t, true, 200u));
+    check("lifting and pressing again is another tap",
+          !tap_update(&t, false, 250u) && tap_update(&t, true, 700u));
+    /* a resistive panel chatters as the pressure varies across one touch */
+    check("a press within the repeat window is the same touch",
+          !tap_update(&t, false, 720u) && !tap_update(&t, true, 800u));
+    check("after the window a press counts again",
+          !tap_update(&t, false, 900u) && tap_update(&t, true, 700u + TAP_REPEAT_MS));
 }
 
 int selftest_run(void)
@@ -258,6 +311,9 @@ int selftest_run(void)
     test_history();
     printf("idle watchdog\n");
     test_idle();
+    test_idle_touch();
+    printf("touch\n");
+    test_tap();
     printf("engine\n");
     test_engine();
 

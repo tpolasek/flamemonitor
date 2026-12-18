@@ -6,18 +6,20 @@
 
 #include "core/history.h"
 #include "ui/flame.h"
+#include "ui/gauge.h"
 #include "ui/layout.h"
 
 #define DEG "\xB0"
 
-/* Upper bound of each zone, temperature ascending. */
-static const float ZONE_BOUND[ZONE_COUNT] = {
-    ZONE_COLD_MAX_C, ZONE_OPTIMAL_MAX_C, ZONE_TOO_HOT_MAX_C, GRAPH_MAX_C
-};
-
 static const gfx_color ZONE_COL[ZONE_COUNT] = {
     COL_COLD, COL_OPTIMAL, COL_TOO_HOT, COL_OVERFIRE
 };
+
+gfx_color dash_zone_col(zone_t z)
+{
+    if ((unsigned)z >= ZONE_COUNT) return COL_FG;
+    return ZONE_COL[z];
+}
 
 static int graph_y_for(float t)
 {
@@ -102,7 +104,7 @@ static void draw_temp(gfx_t *g, const app_state_t *st, uint32_t now_ms)
     bool off = false; /* the dim half of the overfire blink */
 
     if (st->temp_valid) {
-        col = ZONE_COL[st->zone];
+        col = dash_zone_col(st->zone);
         if (st->zone == ZONE_OVERFIRE) {
             off = ((now_ms / FLASH_PERIOD_MS) & 1u) != 0u;
             col = off ? COL_OVERFIRE_DIM : COL_OVERFIRE;
@@ -213,10 +215,11 @@ static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
     /* zone bands, in the same colours as the big number */
     float lo = GRAPH_MIN_C;
     for (int z = 0; z < ZONE_COUNT; z++) {
-        int yt = graph_y_for(ZONE_BOUND[z]);
+        float hi = zone_upper_c((zone_t)z);
+        int yt = graph_y_for(hi);
         int yb = graph_y_for(lo);
-        gfx_fill_rect(g, L_GRAPH_X, yt, L_GRAPH_W, yb - yt + 1, ZONE_COL[z]);
-        lo = ZONE_BOUND[z];
+        gfx_fill_rect(g, L_GRAPH_X, yt, L_GRAPH_W, yb - yt + 1, dash_zone_col((zone_t)z));
+        lo = hi;
     }
 
     gfx_rect(g, L_GRAPH_X, L_GRAPH_Y, L_GRAPH_W, L_GRAPH_H, COL_DIM);
@@ -255,8 +258,9 @@ static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
      * edge, straddling the boundary line */
     for (int z = 0; z < ZONE_COUNT - 1; z++) {
         char label[12];
-        snprintf(label, sizeof label, "%d" DEG "C", (int)ZONE_BOUND[z]);
-        draw_chip(g, L_BOUND_X, graph_y_for(ZONE_BOUND[z]) - FONT_CAP_H / 2, label);
+        float bound = zone_upper_c((zone_t)z);
+        snprintf(label, sizeof label, "%d" DEG "C", (int)bound);
+        draw_chip(g, L_BOUND_X, graph_y_for(bound) - FONT_CAP_H / 2, label);
     }
 
     /* the live temperature beside the marker, clamped so it stays inside the plot
@@ -281,7 +285,7 @@ static void draw_stats(gfx_t *g, const app_state_t *st)
     fmt_reload(reload, sizeof reload, st);
 
     gfx_color reload_col = COL_DIM;
-    if (st->reload == RELOAD_ESTIMATE) reload_col = ZONE_COL[st->zone];
+    if (st->reload == RELOAD_ESTIMATE) reload_col = dash_zone_col(st->zone);
     else if (st->reload == RELOAD_NOW) reload_col = COL_OVERFIRE;
 
     gfx_text_c(g, L_COL1_CX, L_STAT_LABEL_Y, "IN ZONE", COL_DIM, GFX_TRANSPARENT, 1);
@@ -294,7 +298,9 @@ void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t c
 {
     gfx_clear(g, COL_BG);
     draw_rates(g, st);
-    draw_graph(g, st, clock_s);
+    /* a tap on the panel swaps the hour graph for the half gauge */
+    if (st->view == VIEW_GAUGE) gauge_draw(g, st, now_ms);
+    else draw_graph(g, st, clock_s);
     draw_flame(g, st, now_ms);
     draw_border(g, st, now_ms);
     /* the number sits against the top edge now, inside the border fire's reach, so it

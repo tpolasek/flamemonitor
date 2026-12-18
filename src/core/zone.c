@@ -21,6 +21,20 @@ const char *zone_name(zone_t z)
     return ZONE_NAMES[z];
 }
 
+float zone_upper_c(zone_t z)
+{
+    switch (z) {
+    case ZONE_COLD:
+        return ZONE_COLD_MAX_C;
+    case ZONE_OPTIMAL:
+        return ZONE_OPTIMAL_MAX_C;
+    case ZONE_TOO_HOT:
+        return ZONE_TOO_HOT_MAX_C;
+    default:
+        return GRAPH_MAX_C;
+    }
+}
+
 void zone_init(zone_state_t *zs)
 {
     zs->zone = ZONE_COLD;

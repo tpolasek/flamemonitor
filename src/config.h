@@ -39,10 +39,22 @@
 /* ---------------- idle ----------------
  * Once the flue has stayed below IDLE_OFF_C for IDLE_AFTER_S the device stops
  * driving the display and only wakes every IDLE_POLL_S to re-check the temperature.
- * The first reading back above IDLE_OFF_C wakes it fully. */
+ * The first reading back above IDLE_OFF_C wakes it fully, and so does a tap on the
+ * panel, which also starts the countdown over. */
 #define IDLE_OFF_C 40.0f     /* at or below this the fire counts as out */
-#define IDLE_AFTER_S 3600u   /* cold for this long before the device dozes off */
+#define IDLE_AFTER_S 60u     /* cold for this long before the device dozes off.
+                              * A minute, to try the doze on the bench; an hour
+                              * (3600u) once it has earned trust */
 #define IDLE_POLL_S 60u      /* while dozing, wake and re-check this often */
+#define IDLE_TOUCH_POLL_MS 100u /* the doze sleeps in slices this long, checking the
+                                 * panel between them, so a tap does not wait for
+                                 * the next temperature poll */
+
+/* ---------------- touch ----------------
+ * A press counts as one tap. A resistive panel chatters as the pressure varies
+ * across a single touch, so a new press within TAP_REPEAT_MS of the last tap is
+ * the same touch, not another one. */
+#define TAP_REPEAT_MS 400u
 
 /* ---------------- presentation ---------------- */
 #define FLASH_PERIOD_MS 500   /* overfire blink, half period */
@@ -82,5 +94,9 @@
 #define COL_OPTIMAL_DIM RGB565(0, 48, 16)
 #define COL_TOO_HOT_DIM RGB565(52, 30, 0)
 #define COL_OVERFIRE_DIM RGB565(52, 8, 8)
+
+/* the half gauge: a slate bezel around the zone wedges, the same slate inside
+ * the white hub at the pivot, and a red needle */
+#define COL_GAUGE_FRAME RGB565(50, 64, 76)
 
 #endif /* FIREMONITOR_CONFIG_H */

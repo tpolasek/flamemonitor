@@ -15,7 +15,10 @@
 static const char *TAG = "net";
 
 static esp_mqtt_client_handle_t mqtt;
-static bool mqtt_started;
+static bool wifi_started;
+static bool suspending;
+static bool mqtt_created;
+static bool mqtt_running;
 static bool mqtt_online;
 static char topic_temperature[64];
 static char topic_discovery[96];
@@ -63,21 +66,24 @@ static void mqtt_event(void *args, esp_event_base_t base, int32_t id, void *data
 }
 
 /* The client keeps retrying the broker by itself; it only needs starting once, after
- * the station has an address. */
+ * the station has an address. A resume after a doze lands here again with the client
+ * stopped, and start picks it back up. */
 static void mqtt_start(void)
 {
-    if (mqtt_started) return;
-    mqtt_started = true;
-
-    const esp_mqtt_client_config_t cfg = {
-        .broker.address.uri = CONFIG_FM_MQTT_URI,
-        .credentials.username = CONFIG_FM_MQTT_USERNAME,
-        .credentials.authentication.password = CONFIG_FM_MQTT_PASSWORD,
-        .network.reconnect_timeout_ms = 5000,
-    };
-    mqtt = esp_mqtt_client_init(&cfg);
-    ESP_ERROR_CHECK(esp_mqtt_client_register_event(mqtt, ESP_EVENT_ANY_ID, mqtt_event, NULL));
+    if (mqtt_running) return;
+    if (!mqtt_created) {
+        mqtt_created = true;
+        const esp_mqtt_client_config_t cfg = {
+            .broker.address.uri = CONFIG_FM_MQTT_URI,
+            .credentials.username = CONFIG_FM_MQTT_USERNAME,
+            .credentials.authentication.password = CONFIG_FM_MQTT_PASSWORD,
+            .network.reconnect_timeout_ms = 5000,
+        };
+        mqtt = esp_mqtt_client_init(&cfg);
+        ESP_ERROR_CHECK(esp_mqtt_client_register_event(mqtt, ESP_EVENT_ANY_ID, mqtt_event, NULL));
+    }
     ESP_ERROR_CHECK(esp_mqtt_client_start(mqtt));
+    mqtt_running = true;
 }
 
 static void wifi_event(void *args, esp_event_base_t base, int32_t id, void *data)
@@ -86,6 +92,8 @@ static void wifi_event(void *args, esp_event_base_t base, int32_t id, void *data
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        /* the disconnect that esp_wifi_stop() raises is the doze's own doing */
+        if (suspending) return;
         const wifi_event_sta_disconnected_t *e = data;
         /* an absent AP takes seconds per attempt, so this paces itself */
         ESP_LOGW(TAG, "wifi lost the ap (reason %d), retrying", e->reason);
@@ -132,8 +140,35 @@ esp_err_t net_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
     ESP_ERROR_CHECK(esp_wifi_start());
+    wifi_started = true;
     ESP_LOGI(TAG, "wifi sta connecting to %s", CONFIG_FM_WIFI_SSID);
     return ESP_OK;
+}
+
+/* Light sleep powers the radio down and no connection survives it, so a doze stops
+ * both halves of the link rather than let them find out. A poll that finds the flue
+ * still cold goes straight back to sleep without them. */
+void net_suspend(void)
+{
+    mqtt_online = false;
+    if (mqtt_running) {
+        esp_err_t err = esp_mqtt_client_stop(mqtt);
+        if (err != ESP_OK) ESP_LOGW(TAG, "mqtt stop: %s", esp_err_to_name(err));
+        mqtt_running = false;
+    }
+    if (wifi_started) {
+        suspending = true;
+        ESP_ERROR_CHECK(esp_wifi_stop());
+        ESP_LOGI(TAG, "link down for the doze");
+    }
+}
+
+/* Brings the station back; the connect and the MQTT client follow from the events. */
+void net_resume(void)
+{
+    if (!wifi_started) return;
+    suspending = false;
+    ESP_ERROR_CHECK(esp_wifi_start());
 }
 
 bool net_mqtt_online(void)

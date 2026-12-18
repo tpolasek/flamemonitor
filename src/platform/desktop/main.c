@@ -7,11 +7,13 @@
 #include "config.h"
 #include "core/engine.h"
 #include "core/idle.h"
+#include "core/tap.h"
 #include "platform/desktop/sensor_sweep.h"
 #include "platform/power.h"
 #include "platform/desktop/shot.h"
 #include "platform/desktop/selftest.h"
 #include "platform/sensor.h"
+#include "platform/touch.h"
 
 #define SAMPLE_MS (1000 / SAMPLE_HZ)
 #define WINDOW_W (SCREEN_W * WINDOW_SCALE)
@@ -30,8 +32,10 @@ static void usage(void)
            "opts: --profile burn|overfire|toohot|cooldown|startup|flatline|fault\n"
            "      --sweep (use the live sweep instead of a profile)\n"
            "      --at <seconds> --scale 1|2 --grid --flash 0|1\n"
-           "      --set temp=310 rate=-4.5 rate15=-20 dwell_s=360 reload=12.5 fault=0\n\n"
-           "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature\n");
+           "      --set temp=310 rate=-4.5 rate15=-20 dwell_s=360 reload=12.5 fault=0\n"
+           "           view=gauge (the lower panel a tap switches to)\n\n"
+           "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature,\n"
+           "           click = tap the panel (swap graph/gauge, wake from idle)\n");
 }
 
 /* The demo burn starts at DEMO_CLOCK_START_S and runs on the virtual clock, so the
@@ -62,6 +66,22 @@ static void blit(Texture2D tex)
     EndDrawing();
 }
 
+/* Parks until the next temperature poll in slices no longer than
+ * IDLE_TOUCH_POLL_MS, checking the panel between them so a tap ends the doze while
+ * the finger is still down. Where the platform cannot sleep the first slice reports
+ * it and this returns at once. */
+static void doze(const touch_driver_t *touch, const power_driver_t *power)
+{
+    const unsigned period_ms = IDLE_POLL_S * 1000u;
+    for (unsigned slept = 0; slept < period_ms; slept += IDLE_TOUCH_POLL_MS) {
+        unsigned slice = period_ms - slept;
+        if (slice > IDLE_TOUCH_POLL_MS) slice = IDLE_TOUCH_POLL_MS;
+        if (!power->sleep_for(slice)) return;
+        touch_point_t p;
+        if (touch->read(&p)) return;
+    }
+}
+
 static int run_live(void)
 {
     InitWindow(WINDOW_W, WINDOW_H, "Fireplace Stove Monitor - 240x320 @2x");
@@ -73,16 +93,22 @@ static int run_live(void)
 
     const sensor_driver_t *drv = sensor_driver();
     drv->init();
+    const touch_driver_t *touch = touch_driver();
+    touch->init();
 
     engine_t engine;
     app_state_t st;
     engine_init(&engine);
+    memset(&st, 0, sizeof st); /* view is the platform's, not the engine's */
 
     const power_driver_t *power = power_driver();
     idle_state_t idle;
+    tap_state_t tap;
     idle_init(&idle);
+    tap_init(&tap);
     idle_action_t idle_last = IDLE_RUN;
     bool asleep = false;
+    sensor_reading_t raw = {false, false, 0.0f};
 
     uint32_t next_sample = 0;
     while (!WindowShouldClose()) {
@@ -96,28 +122,43 @@ static int run_live(void)
         if (IsKeyPressed(KEY_UP)) sweep_nudge(5.0f);
         if (IsKeyPressed(KEY_DOWN)) sweep_nudge(-5.0f);
 
+        /* a tap wakes a dozing device and leaves the view as it was; otherwise it
+         * swaps the hour graph for the gauge */
+        touch_point_t point;
+        if (tap_update(&tap, touch->read(&point), wall_ms)) {
+            if (idle_touch(&idle, sim_ms / 1000u) == IDLE_WAKE) {
+                fprintf(stderr, "power: tapped, resuming\n");
+            } else {
+                st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
+            }
+        }
+
         /* skip ahead rather than catch up thousands of samples after a stall */
         if ((uint32_t)(sim_ms - next_sample) > 5000u) next_sample = sim_ms;
 
         while ((int32_t)(sim_ms - next_sample) >= 0) {
             sensor_reading_t r;
-            if (drv->read(&r, next_sample)) engine_sample(&engine, &r, next_sample);
+            if (drv->read(&r, next_sample)) {
+                raw = r;
+                engine_sample(&engine, &r, next_sample);
+            }
             next_sample += SAMPLE_MS;
         }
 
         engine_publish(&engine, &st, sim_ms);
 
-        /* the desktop cannot sleep, so this only logs the decisions; on the device the
-         * driver parks here and the loop resumes on the next poll */
-        idle_action_t act = idle_update(&idle, st.temp_valid, st.temp_c, sim_ms / 1000u);
+        /* the watchdog runs on the raw reading, not the 10 s median: a device that
+         * has been dozing feeds the filter one sample a poll, so the median would
+         * take many polls to notice a relight */
+        idle_action_t act = idle_update(&idle, raw.valid && !raw.fault, raw.celsius,
+                                        sim_ms / 1000u);
         if (act != idle_last) {
             fprintf(stderr, "power: %s\n",
-                   (act == IDLE_SLEEP) ? "flue cold for an hour, dozing"
+                   (act == IDLE_SLEEP) ? "flue cold for the threshold, dozing"
                                        : (act == IDLE_WAKE) ? "flue warm again, resuming"
                                                             : "running");
             idle_last = act;
         }
-        if (act == IDLE_SLEEP) power->sleep_for(IDLE_POLL_S);
 
         /* the panel is blanked for the whole doze, not just at the transition, so the
          * display follows the action rather than the log */
@@ -126,11 +167,18 @@ static int run_live(void)
             asleep = true;
         } else if (asleep && act != IDLE_SLEEP) {
             power->display_on();
+            /* the engine would otherwise blend samples taken minutes apart into
+             * windows measured in seconds: it starts over, as it does at boot */
+            engine_init(&engine);
             asleep = false;
         }
 
-        if (asleep) shot_render_asleep(framebuffer, &st);
-        else shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
+        if (asleep) {
+            shot_render_asleep(framebuffer, &st);
+            doze(touch, power);
+        } else {
+            shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
+        }
         UpdateTexture(tex, framebuffer);
         blit(tex);
     }

@@ -5,13 +5,16 @@
 
 /* Shared contract for parking the CPU between idle checks (see core/idle.h).
  * The desktop has nothing to gain from sleeping, so its driver is a no-op that
- * reports it cannot sleep; the ESP32 implements this with a timed deep sleep. */
+ * reports it cannot sleep; the ESP32 implements this with light sleep, which keeps
+ * RAM, so the loop resumes exactly where it parked with the engine intact. */
 
 typedef struct {
     const char *name;
-    /* Parks until roughly seconds have passed. Returns false if the platform cannot
-     * sleep, in which case the caller just carries on. */
-    bool (*sleep_for)(unsigned seconds);
+    /* Parks for up to ms milliseconds. Returns false if the platform cannot sleep,
+     * in which case the caller just carries on. May return early: the caller sleeps
+     * in slices no longer than IDLE_TOUCH_POLL_MS and checks the panel between them
+     * for the tap that ends the doze. */
+    bool (*sleep_for)(unsigned ms);
     /* Blanks the panel: on the ILI9341, SLPIN plus backlight off. */
     void (*display_off)(void);
     /* Wakes the panel. SLPIN drops the panel's GRAM, so this must be followed by a

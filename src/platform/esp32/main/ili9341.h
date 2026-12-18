@@ -18,4 +18,9 @@ void ili9341_write(int y, uint16_t *pix, int rows);
 
 void ili9341_backlight(bool on);
 
+/* Sleep in blanks the panel from the controller's side, on top of the backlight being
+ * off. Sleep out waits out the 120 ms before frame data is accepted, but the frame
+ * memory is gone: push a full frame before lighting the backlight again. */
+void ili9341_sleep(bool on);
+
 #endif /* FM_ILI9341_H */

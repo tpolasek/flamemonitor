@@ -3,9 +3,9 @@
 /* A desktop has no battery to save and has to keep painting the preview window, so
  * this driver never sleeps: it reports that the platform cannot, and the caller keeps
  * running. The idle policy still runs, so its decisions can be watched in the log. */
-static bool desktop_sleep_for(unsigned seconds)
+static bool desktop_sleep_for(unsigned ms)
 {
-    (void)seconds;
+    (void)ms;
     return false;
 }
 

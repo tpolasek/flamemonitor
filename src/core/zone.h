@@ -21,6 +21,10 @@ typedef struct {
 
 zone_t zone_from_temp(float celsius);
 const char *zone_name(zone_t z);
+/* Where zone z ends, temperature ascending. The first three are the ZONE_*_MAX_C
+ * thresholds; overfire is capped at GRAPH_MAX_C so the scales that draw it have an
+ * end. */
+float zone_upper_c(zone_t z);
 
 void zone_init(zone_state_t *zs);
 /* Re-stamps entered_ms when the zone changes. */

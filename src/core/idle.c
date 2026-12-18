@@ -38,3 +38,12 @@ idle_action_t idle_update(idle_state_t *st, bool temp_valid, float temp_c, uint3
     st->dozing = true;
     return IDLE_SLEEP;
 }
+
+idle_action_t idle_touch(idle_state_t *st, uint32_t now_s)
+{
+    bool was_dozing = st->dozing;
+    st->dozing = false;
+    /* the flue is still cold, so the count starts over rather than stopping */
+    if (st->off) st->off_since_s = now_s;
+    return was_dozing ? IDLE_WAKE : IDLE_RUN;
+}

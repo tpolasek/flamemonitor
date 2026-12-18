@@ -11,6 +11,11 @@
  * is up before it publishes. */
 esp_err_t net_start(void);
 
+/* Takes the link down for an idle doze and brings the station back afterwards; the
+ * MQTT client follows the connect on its own. Nothing goes out in between. */
+void net_suspend(void);
+void net_resume(void);
+
 /* Publish policy: a heartbeat every NET_PUBLISH_S, or sooner once the reading has
  * moved more than NET_PUBLISH_DELTA_C since the last send, but never more often than
  * NET_PUBLISH_MIN_MS so a fast ramp cannot flood the broker. */
