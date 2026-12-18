@@ -51,7 +51,7 @@ rotation; the loop logs fps and free heap every 10 s.
 | Panel | Content |
 |---|---|
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
-| Two columns | Average rate of change in °C/min over the last 5 and the last 15 minutes (least squares over 1 Hz points), with an up/down triangle and orange for rising, blue for falling |
+| Two columns | `RATE 5MIN` and `RATE 15MIN`: the average rate of change over the last 5 and the last 15 minutes in °C/min (least squares over 1 Hz points), each with an up/down triangle and a `°C` suffix, orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |

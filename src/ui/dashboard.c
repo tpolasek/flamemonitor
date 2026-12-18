@@ -63,8 +63,8 @@ static void fmt_rate(char *buf, int cap, float rate, bool valid)
     const char *tri = (rate > RATE_FLAT_CPM)  ? TRI_UP
                       : (rate < -RATE_FLAT_CPM) ? TRI_DOWN
                                                 : "";
-    if (fabsf(rate) < 0.5f) snprintf(buf, (size_t)cap, "%s0", tri);
-    else snprintf(buf, (size_t)cap, "%s%+.0f", tri, rate);
+    if (fabsf(rate) < 0.5f) snprintf(buf, (size_t)cap, "%s0" DEG "C", tri);
+    else snprintf(buf, (size_t)cap, "%s%+.0f" DEG "C", tri, rate);
 }
 
 static gfx_color rate_col(float rate, bool valid)
@@ -122,8 +122,8 @@ static void draw_rates(gfx_t *g, const app_state_t *st)
     fmt_rate(fast, sizeof fast, st->rate_fast_cpm, st->rate_fast_valid);
     fmt_rate(slow, sizeof slow, st->rate_slow_cpm, st->rate_slow_valid);
 
-    gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "AVG 5MIN " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
-    gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "AVG 15MIN " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "RATE 5MIN", COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "RATE 15MIN", COL_DIM, GFX_TRANSPARENT, 1);
     gfx_text_c(g, L_COL1_CX, L_RATE_VAL_Y, fast, rate_col(st->rate_fast_cpm, st->rate_fast_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
     gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cpm, st->rate_slow_valid),
