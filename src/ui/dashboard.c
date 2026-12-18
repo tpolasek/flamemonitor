@@ -52,8 +52,8 @@ static void fmt_reload(char *buf, int cap, const app_state_t *st)
 #define TRI_UP "\x80"
 #define TRI_DOWN "\x81"
 
-/* One decimal only for single digit rates: 5.0 reads better than 5, while
- * 10.0 is noise next to 10. */
+/* Whole degrees only. A rate that rounds to zero prints a bare 0 rather than the
+ * -0 or +0 the sign flag would leave behind. */
 static void fmt_rate(char *buf, int cap, float rate, bool valid)
 {
     if (!valid) {
@@ -63,7 +63,8 @@ static void fmt_rate(char *buf, int cap, float rate, bool valid)
     const char *tri = (rate > RATE_FLAT_CPM)  ? TRI_UP
                       : (rate < -RATE_FLAT_CPM) ? TRI_DOWN
                                                 : "";
-    snprintf(buf, (size_t)cap, "%s%+.*f", tri, (fabsf(rate) < 10.0f) ? 1 : 0, rate);
+    if (fabsf(rate) < 0.5f) snprintf(buf, (size_t)cap, "%s0", tri);
+    else snprintf(buf, (size_t)cap, "%s%+.0f", tri, rate);
 }
 
 static gfx_color rate_col(float rate, bool valid)
@@ -74,72 +75,58 @@ static gfx_color rate_col(float rate, bool valid)
     return COL_FG;
 }
 
-static void banner_style(const app_state_t *st, uint32_t now_ms, const char **name,
-                         gfx_color *fill, gfx_color *text)
+/* The number wears the zone colour, and in overfire blinks between bright and dim
+ * the way the banner it replaced used to. A sensor fault takes its slot. */
+static void draw_temp(gfx_t *g, const app_state_t *st, uint32_t now_ms)
 {
-    *name = zone_name(st->zone);
-    *fill = ZONE_COL[st->zone];
-    *text = COL_BG;
-
     if (st->sensor_fault) {
-        *name = "SENSOR FAULT";
-        *fill = COL_OVERFIRE;
-        *text = COL_BG;
-    } else if (st->zone == ZONE_OVERFIRE) {
-        bool on = ((now_ms / FLASH_PERIOD_MS) & 1u) == 0u;
-        *fill = on ? COL_OVERFIRE : COL_OVERFIRE_DIM;
-        *text = on ? COL_BG : COL_OVERFIRE;
+        gfx_text_c(g, SCREEN_W / 2, L_TEXT_Y(L_FAULT_CAP_Y, L_FAULT_SCALE), "SENSOR FAULT",
+                   COL_OVERFIRE, GFX_TRANSPARENT, L_FAULT_SCALE);
+        return;
     }
-}
 
-static void draw_banner_fill(gfx_t *g, const app_state_t *st, uint32_t now_ms)
-{
-    const char *name;
-    gfx_color fill, text;
-    banner_style(st, now_ms, &name, &fill, &text);
-    gfx_fill_rect(g, 0, L_BANNER_Y, SCREEN_W, L_BANNER_H, fill);
-}
-
-/* redrawn after the border fire, so the zone name stays readable on top of the
- * flames, the same way the stats sit on top of the centre flame */
-static void draw_banner_text(gfx_t *g, const app_state_t *st, uint32_t now_ms)
-{
-    const char *name;
-    gfx_color fill, text;
-    banner_style(st, now_ms, &name, &fill, &text);
-    gfx_text_c(g, SCREEN_W / 2, L_BANNER_TEXT_Y, name, text, GFX_TRANSPARENT, L_BANNER_SCALE);
-}
-
-static void draw_temp(gfx_t *g, const app_state_t *st)
-{
     char digits[8];
     if (st->temp_valid) snprintf(digits, sizeof digits, "%d", (int)(st->temp_c + 0.5f));
     else snprintf(digits, sizeof digits, "--");
 
     const char *unit = DEG "C";
     int dw = gfx_text_w(digits, L_TEMP_SCALE);
-    int uw = gfx_text_w(unit, L_TEMP_UNIT_SCALE);
-    int x = (SCREEN_W - (dw + L_TEMP_UNIT_GAP + uw)) / 2;
+    /* centre the ink, not the glyph cells: at this scale a column of bearing is 11 px */
+    int ink_x0 = gfx_text_ink_x0(digits, L_TEMP_SCALE);
+    int span = dw + L_TEMP_UNIT_GAP + gfx_text_ink_x0(unit, L_TEMP_UNIT_SCALE)
+               + gfx_text_ink_w(unit, L_TEMP_UNIT_SCALE) - ink_x0;
+    int x = (SCREEN_W - span) / 2 - ink_x0;
     /* sit the unit on the same baseline as the digits */
     int unit_y = L_TEMP_DIGIT_Y + FONT_BASELINE * (L_TEMP_SCALE - L_TEMP_UNIT_SCALE);
-    gfx_color col = st->temp_valid ? ZONE_COL[st->zone] : COL_FG;
+    gfx_color col = COL_FG;
+    bool off = false; /* the dim half of the overfire blink */
+
+    if (st->temp_valid) {
+        col = ZONE_COL[st->zone];
+        if (st->zone == ZONE_OVERFIRE) {
+            off = ((now_ms / FLASH_PERIOD_MS) & 1u) != 0u;
+            col = off ? COL_OVERFIRE_DIM : COL_OVERFIRE;
+        }
+    }
 
     gfx_text(g, x, L_TEMP_DIGIT_Y, digits, col, GFX_TRANSPARENT, L_TEMP_SCALE);
-    gfx_text(g, x + dw + L_TEMP_UNIT_GAP, unit_y, unit, COL_DIM, GFX_TRANSPARENT,
-             L_TEMP_UNIT_SCALE);
+    if (!off) {
+        gfx_text(g, x + dw + L_TEMP_UNIT_GAP, unit_y, unit, COL_DIM, GFX_TRANSPARENT,
+                 L_TEMP_UNIT_SCALE);
+    }
 }
 
 static void draw_rates(gfx_t *g, const app_state_t *st)
 {
     char fast[16], slow[16];
     fmt_rate(fast, sizeof fast, st->rate_fast_cpm, st->rate_fast_valid);
-    fmt_rate(slow, sizeof slow, st->rate_slow_cp5m, st->rate_slow_valid);
+    fmt_rate(slow, sizeof slow, st->rate_slow_cpm, st->rate_slow_valid);
 
-    gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "RATE " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
-    gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "RATE " DEG "C/5MIN", COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text_c(g, L_COL1_CX, L_RATE_LABEL_Y, "AVG 5MIN " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
+    gfx_text_c(g, L_COL2_CX, L_RATE_LABEL_Y, "AVG 15MIN " DEG "C/MIN", COL_DIM, GFX_TRANSPARENT, 1);
     gfx_text_c(g, L_COL1_CX, L_RATE_VAL_Y, fast, rate_col(st->rate_fast_cpm, st->rate_fast_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
-    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cp5m, st->rate_slow_valid),
+    gfx_text_c(g, L_COL2_CX, L_RATE_VAL_Y, slow, rate_col(st->rate_slow_cpm, st->rate_slow_valid),
                GFX_TRANSPARENT, L_RATE_VAL_SCALE);
 }
 
@@ -223,7 +210,7 @@ static void draw_graph(gfx_t *g, const app_state_t *st, uint32_t clock_s)
     gfx_text(g, SCREEN_W - 2 - gfx_text_w(to, 1), L_GRAPH_LABEL_Y, to, COL_DIM,
              GFX_TRANSPARENT, 1);
 
-    /* zone bands, in the same colours as the banner and the big number */
+    /* zone bands, in the same colours as the big number */
     float lo = GRAPH_MIN_C;
     for (int z = 0; z < ZONE_COUNT; z++) {
         int yt = graph_y_for(ZONE_BOUND[z]);
@@ -306,12 +293,12 @@ static void draw_stats(gfx_t *g, const app_state_t *st)
 void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t clock_s)
 {
     gfx_clear(g, COL_BG);
-    draw_banner_fill(g, st, now_ms);
-    draw_temp(g, st);
     draw_rates(g, st);
     draw_graph(g, st, clock_s);
     draw_flame(g, st, now_ms);
     draw_border(g, st, now_ms);
-    draw_banner_text(g, st, now_ms);
+    /* the number sits against the top edge now, inside the border fire's reach, so it
+     * is drawn over the flames like the stats are */
+    draw_temp(g, st, now_ms);
     draw_stats(g, st);
 }

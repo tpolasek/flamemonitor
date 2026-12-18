@@ -30,7 +30,7 @@ static void usage(void)
            "opts: --profile burn|overfire|toohot|cooldown|startup|flatline|fault\n"
            "      --sweep (use the live sweep instead of a profile)\n"
            "      --at <seconds> --scale 1|2 --grid --flash 0|1\n"
-           "      --set temp=310 rate=-4.5 rate5=-20 dwell_s=360 reload=12.5 fault=0\n\n"
+           "      --set temp=310 rate=-4.5 rate15=-20 dwell_s=360 reload=12.5 fault=0\n\n"
            "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature\n");
 }
 

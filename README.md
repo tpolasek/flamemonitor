@@ -40,7 +40,7 @@ while its chip select is high and needs up to 220 ms to finish, so `main/max6675
 reads the chip every 250 ms and serves the cached value between reads while the engine
 keeps sampling at `SAMPLE_HZ`; polling it faster would starve the conversion and freeze
 the reading at its boot value. The engine runs on the wall clock - a real flue cannot be
-accelerated - and an open thermocouple raises `fault`, which the banner shows as
+accelerated - and an open thermocouple raises `fault`, which the big number's slot shows as
 `SENSOR FAULT`. The idle watchdog is left out (`core/idle.c` is not compiled in) until
 the deep sleep path is wanted, and the graph's clock label runs on `DEMO_CLOCK_START_S`
 because there is no SNTP yet. `main/ili9341.c` owns the panel wiring and its MADCTL
@@ -50,16 +50,15 @@ rotation; the loop logs fps and free heap every 10 s.
 
 | Panel | Content |
 |---|---|
-| Banner | Current zone, in its colour. Overfire blinks red. |
-| Big number | Exhaust temperature, median over the last 10 s, in the zone's colour |
-| Two columns | Rate of change, °C/min and °C/5min (least squares), with an up/down triangle and orange for rising, blue for falling |
+| Big number | Exhaust temperature, median over the last 10 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
+| Two columns | Average rate of change in °C/min over the last 5 and the last 15 minutes (least squares over 1 Hz points), with an up/down triangle and orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |
-| Border fire | A continuous ribbon of flame around all four screen edges, switched on the moment the burn leaves the optimal zone and deepening with temperature, with separate tongues standing on it; the corners flare where the ribbons meet. Every tongue has its own hashed shape, size, spacing and flicker rate, and the ribbon undulates on a slower clock, so the frame reads as one uneven fire rather than one flame copied around. In overfire the depth per degree roughly triples and the flicker runs at double speed. The banner text and the bottom stats are drawn over the flames so the readings stay legible |
+| Border fire | A continuous ribbon of flame around all four screen edges, switched on the moment the burn leaves the optimal zone and deepening with temperature, with separate tongues standing on it; the corners flare where the ribbons meet. Every tongue has its own hashed shape, size, spacing and flicker rate, and the ribbon undulates on a slower clock, so the frame reads as one uneven fire rather than one flame copied around. In overfire the depth per degree roughly triples and the flicker runs at double speed. The big number and the bottom stats are drawn over the flames so the readings stay legible |
 
-Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
-drawn dark rather than white because the zone bands behind it are fully saturated.
+Rates show whole degrees only (`5`, `22`), and the graph trace is drawn dark rather
+than white because the zone bands behind it are fully saturated.
 
 The graph's header is the wall clock span it covers: the start time sits at the left of
 the graph and the end time at the right, both computed from the time of day the platform
@@ -68,9 +67,10 @@ hands `dashboard_draw()`. The desktop harness pretends the demo burn starts at
 real time from its RTC instead.
 
 Reload estimate = minutes until the temperature falls out of the optimal zone at the
-current rate of fall: `(temp - 205C) / |rate per min|`. It is driven by the 5 min rate,
-not the 1 min one: a regression over 300 samples is far steadier than one over 60, so the
-estimate holds still instead of jumping, and it keeps counting through the short flat
+current rate of fall: `(temp - 205C) / |rate per min|`. It is driven by the 5 min rate
+rather than the 15 min one: a regression over 300 samples is far steadier than a short
+window, so the estimate holds still instead of jumping, while the 15 min window would
+trail a change in the burn by several minutes. It keeps counting through the short flat
 spots a real burn has. It shows `--` while the temperature is rising or flat, and `NOW`
 once it is already below the optimal zone.
 
@@ -238,7 +238,7 @@ deterministic, no window manager, no screen-recording permission.
 
 # override published values to check formatting and edge cases
 ./build/firemonitor --shot out.png --profile toohot --at 600 \
-    --set temp=470 rate=+600.0 rate5=-999.0 dwell_s=7200 reload=185.5 flash=1
+    --set temp=470 rate=+600.0 rate15=-999.0 dwell_s=7200 reload=185.5 flash=1
 
 ./build/firemonitor --shot out.png --profile burn --at 900 --scale 1 --grid
 ./build/firemonitor --shot-window out.png --profile burn --at 1800   # via the real window
@@ -256,7 +256,7 @@ the automated layout check; the PNGs are for eyeballing.
 The window's triangle ramp runs on a virtual clock so it behaves like a real burn:
 `SWEEP_RATE_C_PER_MIN` (12) is the simulated ramp rate and `SWEEP_TIME_SCALE` (48) is
 how many simulated seconds pass per wall clock second. A full 20 → 600 → 20 °C cycle
-therefore takes ~97 simulated minutes — the rates read a plausible ±12 °C/min and
-±60 °C/5min, zone dwell counts up in minutes, and the hour graph fills with one burn
-curve — while still cycling in about two minutes of real time. The overfire blink is
+therefore takes ~97 simulated minutes — both rate columns read a plausible ±12 °C/min,
+zone dwell counts up in minutes, and the hour graph fills with one burn curve — while
+still cycling in about two minutes of real time. The overfire blink is
 driven by the wall clock, so it stays at a readable 2 Hz regardless of the time scale.

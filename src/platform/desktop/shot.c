@@ -77,8 +77,8 @@ static void apply_set(app_state_t *st, const char *spec, int *flash_phase, uint3
         } else if (strcmp(key, "rate") == 0) {
             st->rate_fast_cpm = (float)atof(val);
             st->rate_fast_valid = true;
-        } else if (strcmp(key, "rate5") == 0) {
-            st->rate_slow_cp5m = (float)atof(val);
+        } else if (strcmp(key, "rate15") == 0) {
+            st->rate_slow_cpm = (float)atof(val);
             st->rate_slow_valid = true;
         } else if (strcmp(key, "dwell_s") == 0) {
             st->zone_dwell_ms = (uint32_t)(atof(val) * 1000.0);
@@ -249,8 +249,8 @@ static const shot_case_t CASES[] = {
     {"boundary_370", "burn", 900, "temp=370.0 rate=+2.0 dwell_s=60", -1, false},
     {"boundary_470", "overfire", 420, "temp=470.0 rate=+2.0 dwell_s=60", 0, false},
     {"fmt_wide", "overfire", 420,
-     "temp=600 rate=+600.0 rate5=-999.0 dwell_s=11100 reload=185.5", 0, false},
-    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate5=+0.0 dwell_s=45", -1, false},
+     "temp=600 rate=+600.0 rate15=-999.0 dwell_s=11100 reload=185.5", 0, false},
+    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate15=+0.0 dwell_s=45", -1, false},
     {"asleep", "burn", 900, "temp=33", -1, true},
     {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1, false},
     {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1, false},

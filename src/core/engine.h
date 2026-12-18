@@ -26,10 +26,10 @@ typedef struct {
     float temp_c; /* 10 s median */
 
     bool rate_fast_valid;
-    float rate_fast_cpm; /* degC per minute */
+    float rate_fast_cpm; /* degC per minute over the last 5 minutes */
 
     bool rate_slow_valid;
-    float rate_slow_cp5m; /* degC per 5 minutes, not per minute */
+    float rate_slow_cpm; /* degC per minute over the last 15 minutes */
 
     zone_t zone;
     uint32_t zone_dwell_ms;

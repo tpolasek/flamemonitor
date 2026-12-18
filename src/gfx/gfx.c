@@ -98,6 +98,44 @@ int gfx_text_w(const char *s, int scale)
     return ((n - 1) * FONT_ADV + FONT_INK_W) * scale;
 }
 
+/* First and last ink column of a glyph, or -1 for a blank one. */
+static void glyph_ink_cols(unsigned char ch, int *first, int *last)
+{
+    const uint8_t *rows = FONT[font_glyph_index(ch)];
+    int f = -1, l = -1;
+    for (int col = 0; col < FONT_INK_COLS; col++) {
+        for (int r = 0; r < FONT_CELL_H; r++) {
+            if (rows[r] & (1u << col)) {
+                if (f < 0) f = col;
+                l = col;
+                break;
+            }
+        }
+    }
+    *first = f;
+    *last = l;
+}
+
+int gfx_text_ink_x0(const char *s, int scale)
+{
+    int f, l;
+    if (!s[0]) return 0;
+    glyph_ink_cols((unsigned char)s[0], &f, &l);
+    return (f < 0) ? 0 : f * scale;
+}
+
+int gfx_text_ink_w(const char *s, int scale)
+{
+    int n = 0;
+    while (s[n]) n++;
+    if (n == 0) return 0;
+    int ff, fl, lf, ll;
+    glyph_ink_cols((unsigned char)s[0], &ff, &fl);
+    glyph_ink_cols((unsigned char)s[n - 1], &lf, &ll);
+    if (ff < 0 || lf < 0) return gfx_text_w(s, scale);
+    return ((n - 1) * FONT_ADV + ll + 1 - ff) * scale;
+}
+
 void gfx_text(gfx_t *g, int x, int y, const char *s, gfx_color fg, uint32_t bg, int scale)
 {
     /* backgrounds first: the next character's cell would otherwise erase the

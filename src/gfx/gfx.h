@@ -38,6 +38,10 @@ void gfx_vline(gfx_t *g, int x, int y, int h, gfx_color c);
 
 /* Visible width of a string, in screen pixels. */
 int gfx_text_w(const char *s, int scale);
+/* Where the first glyph's ink starts relative to the text origin, and how wide the
+ * string's ink is, so a caller can centre what it draws rather than the glyph cells. */
+int gfx_text_ink_x0(const char *s, int scale);
+int gfx_text_ink_w(const char *s, int scale);
 void gfx_text(gfx_t *g, int x, int y, const char *s, gfx_color fg, uint32_t bg, int scale);
 /* Centered on cx. */
 void gfx_text_c(gfx_t *g, int cx, int y, const char *s, gfx_color fg, uint32_t bg,

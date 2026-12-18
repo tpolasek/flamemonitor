@@ -12,20 +12,19 @@
 
 #define L_TEXT_Y(cap_y, scale) ((cap_y) - FONT_CAP_TOP * (scale))
 
-/* zone banner */
-#define L_BANNER_Y 0
-#define L_BANNER_H 24
-#define L_BANNER_SCALE 2
-#define L_BANNER_CAP_Y 4
-#define L_BANNER_TEXT_Y L_TEXT_Y(L_BANNER_CAP_Y, L_BANNER_SCALE)
-
-/* current temperature */
-#define L_TEMP_SCALE 9
-#define L_TEMP_CAP_Y 32
+/* current temperature. It owns the top of the screen now that the zone banner is
+ * gone. Three digits (up to 600C) plus the unit cap the scale at 11 inside 240 px. */
+#define L_TEMP_SCALE 11
+#define L_TEMP_CAP_Y 10
 #define L_TEMP_DIGIT_Y L_TEXT_Y(L_TEMP_CAP_Y, L_TEMP_SCALE)
 #define L_TEMP_UNIT_SCALE 3
-#define L_TEMP_UNIT_GAP 20       /* gap between the digits and the unit; a trailing
-                                  * '4' overhangs its cell, eating into this */
+#define L_TEMP_UNIT_GAP 12       /* gap between the digits and the unit; a trailing
+                                  * '4' overhangs its cell by a scale's width, eating
+                                  * into this */
+/* a sensor fault prints here in place of the number, vertically centred in its slot */
+#define L_FAULT_SCALE 3
+#define L_FAULT_CAP_Y \
+    (L_TEMP_CAP_Y + FONT_CAP_H * (L_TEMP_SCALE - L_FAULT_SCALE) / 2)
 
 /* rate row, two columns */
 #define L_RATE_LABEL_CAP_Y 113

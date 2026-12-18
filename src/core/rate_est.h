@@ -22,7 +22,7 @@ void re_init(rate_est_t *re);
 void re_push(rate_est_t *re, float celsius, uint32_t now_ms);
 /* Least squares slope over the newest RATE_FAST_S points, in degC per minute. */
 bool re_fast(const rate_est_t *re, float *c_per_min);
-/* Least squares slope over the newest RATE_SLOW_S points, in degC per 5 minutes. */
-bool re_slow(const rate_est_t *re, float *c_per_5min);
+/* Same, over the newest RATE_SLOW_S points, also in degC per minute. */
+bool re_slow(const rate_est_t *re, float *c_per_min);
 
 #endif /* FM_RATE_EST_H */

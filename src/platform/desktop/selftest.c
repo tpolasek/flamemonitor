@@ -51,18 +51,29 @@ static void test_rate(void)
 {
     rate_est_t re;
     re_init(&re);
-    /* 1 degC per second for two minutes */
-    for (int s = 0; s < 120; s++) re_push(&re, (float)s, (uint32_t)(s * 1000));
+    /* 1 degC per second for a quarter of an hour fills both windows */
+    for (int s = 0; s < 900; s++) re_push(&re, (float)s, (uint32_t)(s * 1000));
     float fast = 0.0f, slow = 0.0f;
     check("fast rate valid", re_fast(&re, &fast));
     check("slow rate valid", re_slow(&re, &slow));
-    check_near("1 degC/s ramp is 60 degC/min", fast, 60.0f, 0.5f);
-    check_near("1 degC/s ramp is 300 degC/5min", slow, 300.0f, 2.0f);
+    check_near("1 degC/s ramp is 60 degC/min over 5 min", fast, 60.0f, 0.5f);
+    check_near("1 degC/s ramp is 60 degC/min over 15 min", slow, 60.0f, 0.5f);
 
     re_init(&re);
-    for (int s = 0; s < 120; s++) re_push(&re, 250.0f, (uint32_t)(s * 1000));
+    for (int s = 0; s < 900; s++) re_push(&re, 250.0f, (uint32_t)(s * 1000));
     re_fast(&re, &fast);
     check_near("flat temp gives zero rate", fast, 0.0f, 0.01f);
+
+    /* five minutes of steep fall, then ten minutes flat: the 5 min window sees only
+     * the flat while the 15 min one still carries the fall */
+    re_init(&re);
+    for (int s = 0; s < 900; s++) {
+        re_push(&re, (s < 300) ? 400.0f - 0.2f * (float)s : 340.0f, (uint32_t)(s * 1000));
+    }
+    re_fast(&re, &fast);
+    re_slow(&re, &slow);
+    check_near("the 5 min window has gone flat", fast, 0.0f, 0.01f);
+    check_near("the 15 min window still sees the fall", slow, -3.1f, 0.2f);
 
     re_init(&re);
     check("rate invalid before warmup", !re_fast(&re, &fast));
@@ -94,8 +105,9 @@ static void test_reload(void)
           reload_estimate(900.0f, -0.51f, true, &m) == RELOAD_ESTIMATE && m <= RELOAD_MAX_MIN);
 }
 
-/* The engine feeds the estimate from the 5 min window, converted to degC per minute.
- * re_slow() reports degC per 5 minutes, so a missing conversion would be off 5x. */
+/* The engine feeds the estimate from the 5 min window, never the 15 min one: a stove
+ * that stopped falling five minutes ago has no estimate to give, however steeply it
+ * fell before that. */
 static void test_reload_rate_source(void)
 {
     engine_t e;
@@ -113,20 +125,21 @@ static void test_reload_rate_source(void)
     check_near("estimate is (temp - target) / 6 degC per min", st.reload_minutes,
                (st.temp_c - RELOAD_TARGET_C) / 6.0f, 0.15f);
 
-    /* 240 s of steep fall then a minute flat: the 1 min rate has died, but the
-     * 5 min one still sees the fall */
+    /* ten minutes of steep fall, then five minutes flat: the 15 min rate still sees
+     * the fall, but the 5 min one has gone flat, so there is nothing to estimate from */
     engine_init(&e);
-    for (int i = 0; i < 310 * SAMPLE_HZ; i++) {
+    for (int i = 0; i < 900 * SAMPLE_HZ; i++) {
         float t = (float)i / (float)SAMPLE_HZ;
-        sensor_reading_t r = {true, false, (t < 240.0f) ? 400.0f - 0.2f * t : 352.0f};
+        sensor_reading_t r = {true, false, (t < 600.0f) ? 400.0f - 0.1f * t : 340.0f};
         engine_sample(&e, &r, (uint32_t)(i * (1000 / SAMPLE_HZ)));
     }
-    engine_publish(&e, &st, 310000u);
+    engine_publish(&e, &st, 900000u);
 
-    check("a flat minute kills the 1 min rate",
+    check("the 15 min rate still sees the fall",
+          st.rate_slow_valid && st.rate_slow_cpm < -1.0f);
+    check("the 5 min rate has gone flat",
           st.rate_fast_valid && st.rate_fast_cpm > -RELOAD_FALL_MIN_CPM);
-    check("the 5 min rate still estimates",
-          st.reload == RELOAD_ESTIMATE && st.reload_minutes > 0.0f);
+    check("no estimate once the 5 min rate is flat", st.reload == RELOAD_NONE);
 }
 
 static void test_dwell(void)

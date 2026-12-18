@@ -23,8 +23,10 @@
 /* ---------------- signal processing ---------------- */
 #define SAMPLE_HZ 10           /* sensor sampling rate */
 #define MEDIAN_WINDOW_S 10     /* displayed temp = median over this span */
-#define RATE_FAST_S 60         /* degC per minute window */
-#define RATE_SLOW_S 300        /* degC per 5 minutes window */
+/* Both rates are least squares slopes over 1 Hz points, reported in degC per minute;
+ * the windows only differ in how far back they look. */
+#define RATE_FAST_S 300        /* 5 minute window */
+#define RATE_SLOW_S 900        /* 15 minute window */
 #define RE_MIN_POINTS 10       /* regression needs at least this many 1 Hz points */
 #define HISTORY_S 3600         /* graph history span */
 #define HISTORY_BUCKETS 240    /* one bucket per graph column */

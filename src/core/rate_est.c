@@ -72,10 +72,10 @@ bool re_fast(const rate_est_t *re, float *c_per_min)
     return true;
 }
 
-bool re_slow(const rate_est_t *re, float *c_per_5min)
+bool re_slow(const rate_est_t *re, float *c_per_min)
 {
     float s;
     if (!slope_per_sec(re, RATE_SLOW_S, &s)) return false;
-    *c_per_5min = s * (float)RATE_SLOW_S;
+    *c_per_min = s * 60.0f;
     return true;
 }
