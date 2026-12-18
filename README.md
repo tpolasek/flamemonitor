@@ -34,13 +34,17 @@ idf.py -B ../../build/esp32 build
 idf.py -B ../../build/esp32 -p /dev/ttyUSB0 flash monitor
 ```
 
-For now the device runs the same triangle sweep as the preview, on the same virtual
-clock, so the screen shows exactly what the desktop window shows. The idle watchdog is
-left out (`core/idle.c` is not compiled in) until the deep sleep path is wanted, and
-the graph's clock label runs on `DEMO_CLOCK_START_S` because there is no SNTP yet.
-`main/ili9341.c` owns the panel wiring and its MADCTL rotation; the loop logs fps and
-free heap every 10 s. The MAX6675 is the next piece: another `sensor_driver_t` that
-replaces `platform/sensor_sweep.c` in `main/CMakeLists.txt`.
+The sensor is a MAX6675 K-type converter on its own VSPI bus (SCLK 18, MISO 19, CS 27),
+behind the same `sensor_driver_t` the desktop sweep implements. A MAX6675 only converts
+while its chip select is high and needs up to 220 ms to finish, so `main/max6675.c`
+reads the chip every 250 ms and serves the cached value between reads while the engine
+keeps sampling at `SAMPLE_HZ`; polling it faster would starve the conversion and freeze
+the reading at its boot value. The engine runs on the wall clock - a real flue cannot be
+accelerated - and an open thermocouple raises `fault`, which the banner shows as
+`SENSOR FAULT`. The idle watchdog is left out (`core/idle.c` is not compiled in) until
+the deep sleep path is wanted, and the graph's clock label runs on `DEMO_CLOCK_START_S`
+because there is no SNTP yet. `main/ili9341.c` owns the panel wiring and its MADCTL
+rotation; the loop logs fps and free heap every 10 s.
 
 ## What it shows
 
@@ -94,10 +98,10 @@ src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
               procedural flame and edge fire in flame.c
-src/platform/ sensor.h and power.h (shared driver contracts), sensor_sweep.c (the
-              simulated flue both builds run), desktop/ (raylib window, no-op power
-              driver, burn profiles, screenshot harness, selftest) and esp32/ (ESP-IDF
-              project: ILI9341 panel driver and the device render loop)
+src/platform/ sensor.h and power.h (shared driver contracts) + desktop/ (raylib
+              window, sweep sensor, no-op power driver, burn profiles, screenshot
+              harness, selftest) and esp32/ (ESP-IDF project: MAX6675 sensor, ILI9341
+              panel driver and the device render loop)
 ```
 
 ## Font

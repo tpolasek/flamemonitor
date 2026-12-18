@@ -37,12 +37,13 @@ static uint32_t demo_clock_s(uint32_t sim_ms)
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "%dx%d in %d row bands, sweep %d..%dC, idle watchdog off", SCREEN_W,
-             SCREEN_H, FB_BAND_H, (int)SWEEP_MIN_C, (int)SWEEP_MAX_C);
+    ESP_LOGI(TAG, "%dx%d in %d row bands, idle watchdog off", SCREEN_W, SCREEN_H,
+             FB_BAND_H);
 
     ESP_ERROR_CHECK(ili9341_init());
 
     const sensor_driver_t *drv = sensor_driver();
+    /* a failed sensor still leaves the dashboard running with a fault on screen */
     drv->init();
 
     static gfx_t g;
@@ -57,23 +58,20 @@ void app_main(void)
     bool backlit = false, layout_reported = false;
 
     for (;;) {
-        int64_t wall_ms = (esp_timer_get_time() - t0_us) / 1000;
-        /* the engine runs on the virtual clock; the overfire flash on the wall clock */
-        uint32_t sim_ms = (uint32_t)((double)wall_ms * (double)SWEEP_TIME_SCALE);
-        uint32_t flash_ms = (uint32_t)wall_ms;
+        uint32_t now_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000);
 
         /* skip ahead rather than catch up thousands of samples after a stall */
-        if ((uint32_t)(sim_ms - next_sample) > 5000u) next_sample = sim_ms;
-        while ((int32_t)(sim_ms - next_sample) >= 0) {
+        if ((uint32_t)(now_ms - next_sample) > 5000u) next_sample = now_ms;
+        while ((int32_t)(now_ms - next_sample) >= 0) {
             sensor_reading_t r;
             if (drv->read(&r, next_sample)) engine_sample(&engine, &r, next_sample);
             next_sample += SAMPLE_MS;
         }
-        engine_publish(&engine, &st, sim_ms);
+        engine_publish(&engine, &st, now_ms);
 
         for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
             gfx_set_band(&g, y);
-            dashboard_draw(&g, &st, flash_ms, demo_clock_s(sim_ms));
+            dashboard_draw(&g, &st, now_ms, demo_clock_s(now_ms));
             ili9341_write(y, band, FB_BAND_H);
         }
         frames++;
