@@ -74,23 +74,39 @@ static gfx_color rate_col(float rate, bool valid)
     return COL_FG;
 }
 
-static void draw_banner(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+static void banner_style(const app_state_t *st, uint32_t now_ms, const char **name,
+                         gfx_color *fill, gfx_color *text)
 {
-    const char *name = zone_name(st->zone);
-    gfx_color fill = ZONE_COL[st->zone];
-    gfx_color text = COL_BG;
+    *name = zone_name(st->zone);
+    *fill = ZONE_COL[st->zone];
+    *text = COL_BG;
 
     if (st->sensor_fault) {
-        name = "SENSOR FAULT";
-        fill = COL_OVERFIRE;
-        text = COL_BG;
+        *name = "SENSOR FAULT";
+        *fill = COL_OVERFIRE;
+        *text = COL_BG;
     } else if (st->zone == ZONE_OVERFIRE) {
         bool on = ((now_ms / FLASH_PERIOD_MS) & 1u) == 0u;
-        fill = on ? COL_OVERFIRE : COL_OVERFIRE_DIM;
-        text = on ? COL_BG : COL_OVERFIRE;
+        *fill = on ? COL_OVERFIRE : COL_OVERFIRE_DIM;
+        *text = on ? COL_BG : COL_OVERFIRE;
     }
+}
 
+static void draw_banner_fill(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+{
+    const char *name;
+    gfx_color fill, text;
+    banner_style(st, now_ms, &name, &fill, &text);
     gfx_fill_rect(g, 0, L_BANNER_Y, SCREEN_W, L_BANNER_H, fill);
+}
+
+/* redrawn after the border fire, so the zone name stays readable on top of the
+ * flames, the same way the stats sit on top of the centre flame */
+static void draw_banner_text(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+{
+    const char *name;
+    gfx_color fill, text;
+    banner_style(st, now_ms, &name, &fill, &text);
     gfx_text_c(g, SCREEN_W / 2, L_BANNER_TEXT_Y, name, text, GFX_TRANSPARENT, L_BANNER_SCALE);
 }
 
@@ -137,16 +153,15 @@ static const float FLAME_H[5] = {
     0.0f, L_FLAME_OPTIMAL_H, L_FLAME_TOO_HOT_H, L_FLAME_OVERFIRE_H, L_FLAME_MAX_H
 };
 
-static float flame_height(float t)
+static float interp(const float *ts, const float *vs, int n, float t)
 {
-    if (t <= FLAME_T[0]) return 0.0f;
-    for (int i = 1; i < 5; i++) {
-        if (t <= FLAME_T[i]) {
-            return FLAME_H[i - 1] + (FLAME_H[i] - FLAME_H[i - 1]) * (t - FLAME_T[i - 1])
-                                      / (FLAME_T[i] - FLAME_T[i - 1]);
+    if (t <= ts[0]) return vs[0];
+    for (int i = 1; i < n; i++) {
+        if (t <= ts[i]) {
+            return vs[i - 1] + (vs[i] - vs[i - 1]) * (t - ts[i - 1]) / (ts[i] - ts[i - 1]);
         }
     }
-    return FLAME_H[4];
+    return vs[n - 1];
 }
 
 /* The flame is drawn after the graph so a hot fire licks up over it, but before the
@@ -154,7 +169,22 @@ static float flame_height(float t)
 static void draw_flame(gfx_t *g, const app_state_t *st, uint32_t now_ms)
 {
     if (!st->temp_valid) return;
-    flame_draw(g, L_FLAME_CX, L_FLAME_BASE_Y, (int)(flame_height(st->temp_c) + 0.5f), now_ms);
+    flame_draw(g, L_FLAME_CX, L_FLAME_BASE_Y,
+               (int)(interp(FLAME_T, FLAME_H, 5, st->temp_c) + 0.5f), now_ms);
+}
+
+static const float BORDER_T[3] = { L_BORDER_LIGHT_C, ZONE_TOO_HOT_MAX_C, GRAPH_MAX_C };
+static const float BORDER_H[3] = { L_BORDER_TOO_HOT_H, L_BORDER_OVERFIRE_H, L_BORDER_MAX_H };
+
+/* Border fire depth at each boundary, same interpolation. The depth table starts
+ * at the switch on temperature, so anything below it is off rather than clamped
+ * to the entry depth. */
+static void draw_border(gfx_t *g, const app_state_t *st, uint32_t now_ms)
+{
+    if (!st->temp_valid || st->temp_c < L_BORDER_LIGHT_C) return;
+    int reach = (int)(interp(BORDER_T, BORDER_H, 3, st->temp_c) + 0.5f);
+    if (reach < 6) return;
+    flame_border(g, reach, now_ms, st->zone == ZONE_OVERFIRE ? 2 : 1);
 }
 
 /* "5:00pm" style clock label for a time of day given in seconds. */
@@ -275,10 +305,12 @@ static void draw_stats(gfx_t *g, const app_state_t *st)
 void dashboard_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms, uint32_t clock_s)
 {
     gfx_clear(g, COL_BG);
-    draw_banner(g, st, now_ms);
+    draw_banner_fill(g, st, now_ms);
     draw_temp(g, st);
     draw_rates(g, st);
     draw_graph(g, st, clock_s);
     draw_flame(g, st, now_ms);
+    draw_border(g, st, now_ms);
+    draw_banner_text(g, st, now_ms);
     draw_stats(g, st);
 }

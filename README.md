@@ -29,6 +29,7 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |
+| Border fire | A continuous ribbon of flame around all four screen edges, switched on the moment the burn leaves the optimal zone and deepening with temperature, with separate tongues standing on it; the corners flare where the ribbons meet. Every tongue has its own hashed shape, size, spacing and flicker rate, and the ribbon undulates on a slower clock, so the frame reads as one uneven fire rather than one flame copied around. In overfire the depth per degree roughly triples and the flicker runs at double speed. The banner text and the bottom stats are drawn over the flames so the readings stay legible |
 
 Rates show one decimal only below 10 °C (`5.0`, but `22`), and the graph trace is
 drawn dark rather than white because the zone bands behind it are fully saturated.
@@ -69,7 +70,7 @@ src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
               app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
-              procedural flame in flame.c
+              procedural flame and edge fire in flame.c
 src/platform/ sensor.h and power.h (shared driver contracts) + desktop/ (raylib
               window, sweep sensor, no-op power driver, burn profiles, screenshot
               harness, selftest)
@@ -131,7 +132,9 @@ for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
 of the panel write, so the live window and every screenshot exercise the band path.
 Pixel output does not depend on `FB_BAND_H`: rendering 20 rows at a time and all 320
 rows at once produce byte-identical PNGs. Bump `FB_BAND_H` to trade heap for fewer
-draw passes; it must divide `SCREEN_H`.
+draw passes; it must divide `SCREEN_H`. The border fire is the one effect that
+touches every band, so each tongue is bounds-checked against the band before any per
+row work runs: a 600C frame with the full border renders as fast as one without it.
 
 That is what makes the display affordable next to WiFi. A full 240x320 RGB565
 framebuffer is 150 KB, which fits in a classic ESP32's 520 KB of SRAM on paper but

@@ -48,6 +48,15 @@
 #define L_FLAME_OVERFIRE_H 53.0f /* at ZONE_TOO_HOT_MAX_C */
 #define L_FLAME_MAX_H 82.0f      /* at GRAPH_MAX_C */
 
+/* border fire: licks on all four screen edges, pointing inward. It switches on
+ * the moment the burn leaves the optimal zone and deepens slowly through too
+ * hot; overfire adds roughly three times the depth per degree and whips the
+ * flicker up. Depths at each zone's lower boundary, temperature ascending. */
+#define L_BORDER_LIGHT_C ZONE_OPTIMAL_MAX_C /* at or below this there is no border fire */
+#define L_BORDER_TOO_HOT_H 8.0f             /* at ZONE_OPTIMAL_MAX_C, entering too hot */
+#define L_BORDER_OVERFIRE_H 14.0f           /* at ZONE_TOO_HOT_MAX_C, entering overfire */
+#define L_BORDER_MAX_H 36.0f                /* at GRAPH_MAX_C */
+
 /* history graph */
 #define L_GRAPH_LABEL_CAP_Y 146
 #define L_GRAPH_LABEL_Y L_TEXT_Y(L_GRAPH_LABEL_CAP_Y, 1)
