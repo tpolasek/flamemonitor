@@ -6,6 +6,7 @@ idf_component_register(
         "main.c"
         "ili9341.c"
         "max6675.c"
+        "net.c"
         "../../../core/temp_filter.c"
         "../../../core/rate_est.c"
         "../../../core/history.c"
@@ -16,5 +17,5 @@ idf_component_register(
         "../../../ui/dashboard.c"
         "../../../ui/flame.c"
     INCLUDE_DIRS "../../../"
-    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_timer
+    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_timer esp_wifi esp_event esp_netif nvs_flash
 )

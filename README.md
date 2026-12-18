@@ -46,6 +46,40 @@ the deep sleep path is wanted, and the graph's clock label runs on `DEMO_CLOCK_S
 because there is no SNTP yet. `main/ili9341.c` owns the panel wiring and its MADCTL
 rotation; the loop logs fps and free heap every 10 s.
 
+### WiFi and MQTT
+
+The device joins the LAN as a station and publishes the 10 s median as a plain number on
+`<prefix>/temperature` (default `flamemonitor/temperature`): on a 15 s heartbeat, or
+sooner once it has moved more than 1 °C since the last send, but never more than once a
+second so a fast ramp cannot flood the broker. On every connect it also announces
+itself in Home Assistant's discovery format, retained,
+on `homeassistant/sensor/<prefix>/temperature/config`: Gladys's MQTT service listens
+under `homeassistant/#` and turns that into a discovered device with a Celsius
+temperature feature, so there is no device to create by hand. The state is retained
+too, so a device created on the far side shows a value at once. A sensor fault, or a
+filter that has not warmed up yet, publishes -1, below anything a flue can read, so the
+far side shows the fault rather than a stale reading. QoS 1.
+
+Credentials never enter the tree: they live in the generated `sdkconfig` under the
+"firemonitor" menu (`idf.py menuconfig`), or as plain lines in it:
+
+```
+CONFIG_FM_WIFI_SSID="..."        CONFIG_FM_MQTT_URI="mqtt://192.168.1.1:1883"
+CONFIG_FM_WIFI_PASSWORD="..."    CONFIG_FM_MQTT_USERNAME="admin"
+                                 CONFIG_FM_MQTT_PASSWORD="..."
+```
+
+With no SSID set the device runs offline and only logs that it has no credentials.
+Bring up is event driven and never blocks the render loop: the station retries the AP
+on its own, the MQTT client (the `espressif/mqtt` managed component, pinned in
+`dependencies.lock`) reconnects every 5 s, and the heartbeat reports the link: `20 fps,
+191 KB free heap, wifi -41 dBm, mqtt up`. WiFi plus the MQTT client take about 90 KB of
+heap and the binary grows to 910 KB, leaving 11% of the 1 MB factory partition.
+
+To read it in Gladys: Settings -> Services -> MQTT pointed at the same broker
+(`mqtt://192.168.1.1:1883`, user `admin`), then the MQTT discovery page lists "Flue
+monitor" with its temperature feature.
+
 ## What it shows
 
 | Panel | Content |
