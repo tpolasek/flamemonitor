@@ -1,4 +1,6 @@
 # firemonitor
+<img width="480" height="640" alt="image" src="https://github.com/user-attachments/assets/d98cfb4b-8caa-4f80-91a0-d997fbd5b617" />
+
 
 Information/warning display for a wood stove, measuring exhaust temperature about
 6 inches above the flue outlet with a K-type thermocouple.
