@@ -1,3 +1,5 @@
 build/
 shots/
 .DS_Store
+src/platform/esp32/sdkconfig
+src/platform/esp32/sdkconfig.old

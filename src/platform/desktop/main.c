@@ -7,7 +7,7 @@
 #include "config.h"
 #include "core/engine.h"
 #include "core/idle.h"
-#include "platform/desktop/sensor_sweep.h"
+#include "platform/sensor_sweep.h"
 #include "platform/power.h"
 #include "platform/desktop/shot.h"
 #include "platform/desktop/selftest.h"

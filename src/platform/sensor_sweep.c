@@ -1,4 +1,4 @@
-#include "platform/desktop/sensor_sweep.h"
+#include "platform/sensor_sweep.h"
 
 #include <stdint.h>
 

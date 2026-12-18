@@ -1,0 +1,17 @@
+# ESP32-2432S028R: classic ESP32 with 4 MB of flash. DIO at 40 MHz is the safe pairing
+# for whatever part the board carries, and the panel push is on SPI rather than flash,
+# so flash speed never touches the frame rate.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# The flame is thousands of sinf() calls a frame; -O2 pays for itself there.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 1 kHz tick so the frame pacing delay can be set in milliseconds.
+CONFIG_FREERTOS_HZ=1000
+
+# app_main keeps a 400 B median scratch and the log formatting on its stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096

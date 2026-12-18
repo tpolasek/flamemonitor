@@ -194,7 +194,8 @@ static void fmt_clock(char *buf, size_t cap, uint32_t day_s)
     unsigned hour = day_s / 3600u;
     unsigned h12 = hour % 12u;
     if (h12 == 0u) h12 = 12u;
-    snprintf(buf, cap, "%u:%02u%s", h12, (day_s / 60u) % 60u, (hour < 12u) ? "am" : "pm");
+    snprintf(buf, cap, "%u:%02u%s", h12, (unsigned)((day_s / 60u) % 60u),
+             (hour < 12u) ? "am" : "pm");
 }
 
 /* White text on a black chip: everything printed over the saturated bands uses this,

@@ -21,6 +21,27 @@ cmake -S . -B build && cmake --build build
 
 Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature.
 
+## Build and flash (ESP32)
+
+The device is an ESP32-2432S028R ("CYD"): a classic ESP32 with 4 MB of flash and a
+2.8" ILI9341 wired to the HSPI pins. The ESP-IDF project lives in `src/platform/esp32/`
+and compiles the same `core/`, `gfx/` and `ui/` files as the desktop build:
+
+```sh
+. ~/esp/esp-idf/export.sh                         # ESP-IDF v6.1, installed under ~/esp
+cd src/platform/esp32
+idf.py -B ../../build/esp32 build
+idf.py -B ../../build/esp32 -p /dev/ttyUSB0 flash monitor
+```
+
+For now the device runs the same triangle sweep as the preview, on the same virtual
+clock, so the screen shows exactly what the desktop window shows. The idle watchdog is
+left out (`core/idle.c` is not compiled in) until the deep sleep path is wanted, and
+the graph's clock label runs on `DEMO_CLOCK_START_S` because there is no SNTP yet.
+`main/ili9341.c` owns the panel wiring and its MADCTL rotation; the loop logs fps and
+free heap every 10 s. The MAX6675 is the next piece: another `sensor_driver_t` that
+replaces `platform/sensor_sweep.c` in `main/CMakeLists.txt`.
+
 ## What it shows
 
 | Panel | Content |
@@ -73,9 +94,10 @@ src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
               procedural flame and edge fire in flame.c
-src/platform/ sensor.h and power.h (shared driver contracts) + desktop/ (raylib
-              window, sweep sensor, no-op power driver, burn profiles, screenshot
-              harness, selftest)
+src/platform/ sensor.h and power.h (shared driver contracts), sensor_sweep.c (the
+              simulated flue both builds run), desktop/ (raylib window, no-op power
+              driver, burn profiles, screenshot harness, selftest) and esp32/ (ESP-IDF
+              project: ILI9341 panel driver and the device render loop)
 ```
 
 ## Font
@@ -113,10 +135,10 @@ Two Cozette quirks worth knowing before you change the UI:
 build. The app always draws at 240x320 1x; the desktop window blits that at 2x with
 nearest-neighbour filtering, so the preview is pixel-identical to the device.
 
-Porting means adding `src/platform/esp32/`: read the MAX6675 over SPI behind
-`sensor_driver_t`, provide `now_ms` and `clock_s`, and run the render loop - which is
-one band at a time. `gfx` draws into a buffer covering `FB_BAND_H` rows and clips
-everything else out, so the device never needs a full framebuffer:
+`src/platform/esp32/` is that port: it reads the sensor through `sensor_driver_t`,
+provides `now_ms` and `clock_s`, and runs the render loop - one band at a time. `gfx`
+draws into a buffer covering `FB_BAND_H` rows and clips everything else out, so the
+device never needs a full framebuffer:
 
 ```c
 static uint16_t band[SCREEN_W * FB_BAND_H];          /* 240x20x2 = 9.6 KB */
