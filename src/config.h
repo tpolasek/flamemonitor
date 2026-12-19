@@ -42,9 +42,7 @@
  * The first reading back above IDLE_OFF_C wakes it fully, and so does a tap on the
  * panel, which also starts the countdown over. */
 #define IDLE_OFF_C 40.0f     /* at or below this the fire counts as out */
-#define IDLE_AFTER_S 60u     /* cold for this long before the device dozes off.
-                              * A minute, to try the doze on the bench; an hour
-                              * (3600u) once it has earned trust */
+#define IDLE_AFTER_S 600u    /* cold for this long before the device dozes off */
 #define IDLE_POLL_S 60u      /* while dozing, wake and re-check this often */
 #define IDLE_TOUCH_POLL_MS 100u /* the doze sleeps in slices this long, checking the
                                  * panel between them, so a tap does not wait for
@@ -81,7 +79,8 @@
 
 #define COL_COLD RGB565(255, 220, 0)     /* yellow */
 #define COL_OPTIMAL RGB565(0, 230, 80)   /* green  */
-#define COL_TOO_HOT RGB565(255, 150, 0)  /* orange */
+#define COL_TOO_HOT RGB565(255, 110, 0)  /* red-orange: the panel renders anything
+                                          * yellower, like 255,150,0, as yellow */
 #define COL_OVERFIRE RGB565(255, 40, 40) /* red    */
 
 /* rate of change: rising is orange, falling is blue #6666FF */
@@ -95,8 +94,11 @@
 #define COL_TOO_HOT_DIM RGB565(52, 30, 0)
 #define COL_OVERFIRE_DIM RGB565(52, 8, 8)
 
-/* the half gauge: a slate bezel around the zone wedges, the same slate inside
- * the white hub at the pivot, and a red needle */
+/* the half gauge: a slate bezel around the zone wedges and the same slate inside
+ * the white hub at the pivot. The needle is red with a near-black edge, so it
+ * reads on the red overfire band as well as on the white hub */
 #define COL_GAUGE_FRAME RGB565(50, 64, 76)
+#define COL_GAUGE_NEEDLE COL_OVERFIRE
+#define COL_GAUGE_NEEDLE_EDGE COL_BG
 
 #endif /* FIREMONITOR_CONFIG_H */

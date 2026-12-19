@@ -64,12 +64,15 @@ that sees a press is the tap, a finger held down never repeats, and a press with
 pressure varies.
 
 A tap does one of two things. On a running device it swaps the lower panel between the
-hour graph and the half gauge (`ui/gauge.c`): a 180° dial in the graph's slot with the four
-zones as wedges left to right - yellow, green, orange, red, each as wide as its
-temperature span - a slate bezel around them, and a red needle on a white hub pointing at
-the live temperature, dimming in step with the number's overfire blink and hidden on a
-sensor fault. On a dozing device it only wakes the display and restarts the idle
-countdown, leaving the view as it was, so the tap that wakes it does not also switch it.
+hour graph and the half gauge (`ui/gauge.c`): a 180° dial in the graph's slot in three
+equal wedges - yellow for cold, green for optimal, and one from orange to red that
+covers too hot and overfire together, since on a stove they are one warning that gets
+more urgent. Each wedge is 60° whatever its temperature span, so the needle moves at a
+different rate through each, linear within a wedge. The wedges run in to the white hub
+inside a slim slate bezel, with a red needle edged in black pointing at the live
+temperature, dimming in step with the number's overfire blink and hidden on a sensor
+fault. On a dozing device it only wakes the display and restarts the idle countdown,
+leaving the view as it was, so the tap that wakes it does not also switch it.
 
 ### WiFi and MQTT
 
@@ -114,7 +117,7 @@ monitor" with its temperature feature.
 | Big number | Exhaust temperature, median over the last 10 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
 | Two columns | `RATE 5MIN` and `RATE 15MIN`: the average rate of change over the last 5 and the last 15 minutes in °C/min (least squares over 1 Hz points), each with an up/down triangle and a `°C` suffix, orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
-| Gauge | In the graph's slot once the panel is tapped: a 180° dial with the zones as wedges left to right (yellow, green, orange, red, each as wide as its temperature span) in a slate bezel, and a red needle on a white hub at the live temperature. A second tap brings the graph back |
+| Gauge | In the graph's slot once the panel is tapped: a 180° dial in three equal 60° wedges - yellow, green, and orange fading to red across too hot and overfire - running in to the hub inside a slim slate bezel, with a red needle edged in black on the white hub at the live temperature, moving at a different rate through each wedge. A second tap brings the graph back |
 | Two columns | Time in the current zone, and the estimated reload time |
 | Flame | Between those two columns: out at room temperature, then growing with the temperature - slowly through the optimal zone, faster once it is too hot, and fastest in overfire, when it licks up over the bottom of the graph |
 | Border fire | A continuous ribbon of flame around all four screen edges, switched on the moment the burn leaves the optimal zone and deepening with temperature, with separate tongues standing on it; the corners flare where the ribbons meet. Every tongue has its own hashed shape, size, spacing and flicker rate, and the ribbon undulates on a slower clock, so the frame reads as one uneven fire rather than one flame copied around. In overfire the depth per degree roughly triples and the flicker runs at double speed. The big number and the bottom stats are drawn over the flames so the readings stay legible |
@@ -249,8 +252,8 @@ awake and shows the fault rather than sleeping through it. A tap on the panel wa
 too (`idle_touch()`), and restarts the count from the tap, so a display someone is
 looking at stays on for another full `IDLE_AFTER_S` even though the flue is still cold.
 
-`IDLE_AFTER_S` is set to **one minute** for now, so the doze can be tried on the bench
-without waiting for an hour; it goes back to `3600u` once the path has earned trust.
+`IDLE_AFTER_S` is ten minutes: the flue has to sit at or below 40 °C that long before
+the display goes dark.
 
 The policy is pure C and fully covered by `--selftest`. The actual sleeping lives
 behind `platform/power.h`, mirroring `sensor_driver_t`: the desktop driver is a no-op
@@ -274,10 +277,10 @@ because an all black window is indistinguishable from a hung app. That screen is
 On the device a doze looks like this in the log:
 
 ```
-I (00:01:00.910) net: link down for the doze
-I (00:01:00.911) firemonitor: flue cold for 60s, dozing: poll every 60s
-I (00:02:00.976) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
-I (00:03:01.237) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
+I (00:10:00.910) net: link down for the doze
+I (00:10:00.911) firemonitor: flue cold for 600s, dozing: poll every 60s
+I (00:11:00.976) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
+I (00:12:01.237) firemonitor: 0 fps, 199 KB free heap, wifi down, mqtt down, dozing
 ```
 
 What it comes down to:
@@ -312,9 +315,10 @@ What it comes down to:
   which the device does not have yet.
 
 To watch it doze in the live window, hold the sweep cold with `SPACE` (or nudge it
-down with `DOWN`) and wait a minute; a click on the window wakes it. The transitions
-are logged to stderr, which is unbuffered; logging them to stdout instead means
-nothing appears when output is redirected or the process is killed.
+down with `DOWN`): the virtual clock keeps running while the sweep is paused, so ten
+simulated cold minutes pass in about 12 real seconds; a click on the window wakes it.
+The transitions are logged to stderr, which is unbuffered; logging them to stdout
+instead means nothing appears when output is redirected or the process is killed.
 
 ## Screenshot harness
 

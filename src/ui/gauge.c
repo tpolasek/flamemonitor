@@ -8,17 +8,48 @@
 
 #define DEG_TO_RAD 0.017453293f
 
+/* The dial has three sections, not four zones: too hot and overfire share one, since
+ * on a stove they are a single warning that gets more urgent, and that section runs
+ * from orange to red across its sweep. Each section gets the same slice of the dial
+ * whatever its temperature span, so the wedges are even and the needle moves at a
+ * different rate through each. Boundaries: 0, the cold and optimal thresholds, then
+ * the top of the scale. */
+#define SECTION_COUNT 3
+#define SECTION_ARC_DEG (180.0f / (float)SECTION_COUNT)
+
+/* The last section's gradient is drawn as this many radial bands. RGB565 can only
+ * show about twenty distinct steps between the two colours anyway. */
+#define GRADIENT_STEPS 30
+
 /* The needle never lies flat along the baseline: near the ends of the scale a strip
  * L_GAUGE_NEEDLE_W wide seen across a row is wide enough to stick out past the hub,
- * so it stops a little short of horizontal. */
+ * so it stops a little short of horizontal and the last stretch of the end sections
+ * reads as the end of the scale. */
 #define NEEDLE_MAX_DEG 72.0f
 
-/* Degrees off twelve o'clock: -90 at GRAPH_MIN_C, +90 at GRAPH_MAX_C, clamped. */
-static float angle_for(float t)
+/* Section s spans bound[s]..bound[s+1]; the first three bounds are the zone bounds. */
+static void section_bounds(float *bound)
+{
+    bound[0] = GRAPH_MIN_C;
+    bound[1] = zone_upper_c(ZONE_COLD);
+    bound[2] = zone_upper_c(ZONE_OPTIMAL);
+    bound[3] = zone_upper_c(ZONE_OVERFIRE);
+}
+
+/* Degrees off twelve o'clock: -90 at GRAPH_MIN_C, +90 at GRAPH_MAX_C, linear within
+ * a section so the needle rests on a boundary at one end and leaves it at the other. */
+static float angle_for(float t, const float *bound)
 {
     if (t < GRAPH_MIN_C) t = GRAPH_MIN_C;
     if (t > GRAPH_MAX_C) t = GRAPH_MAX_C;
-    return -90.0f + 180.0f * (t - GRAPH_MIN_C) / (GRAPH_MAX_C - GRAPH_MIN_C);
+    int s = 0;
+    while (s < SECTION_COUNT - 1 && t >= bound[s + 1]) s++;
+    return -90.0f + SECTION_ARC_DEG * ((float)s + (t - bound[s]) / (bound[s + 1] - bound[s]));
+}
+
+static gfx_color section_col(int s)
+{
+    return dash_zone_col((zone_t)s); /* cold, optimal, too hot: the first three zones */
 }
 
 /* Half the width of the circle of radius r on a row dy above its centre; 0 on rows
@@ -30,32 +61,61 @@ static float chord(float r, float dy)
     return sqrtf(r * r - dy * dy);
 }
 
-/* One horizontal run on row y, from dx0 to dx1 measured from the pivot. */
+/* One horizontal run on row y, from dx0 to dx1 measured from the pivot. Rounded
+ * half up rather than to nearest, so a run shifted by a whole pixel still rounds
+ * to a whole pixel away: the needle's edge depends on that. */
 static void hspan(gfx_t *g, int y, float dx0, float dx1, gfx_color c)
 {
     if (dx1 < dx0) return;
-    int x0 = L_GAUGE_CX + (int)lrintf(dx0);
-    int x1 = L_GAUGE_CX + (int)lrintf(dx1);
+    int x0 = L_GAUGE_CX + (int)floorf(dx0 + 0.5f);
+    int x1 = L_GAUGE_CX + (int)floorf(dx1 + 0.5f);
     gfx_hline(g, x0, y, x1 - x0 + 1, c);
 }
 
 static float minf(float a, float b) { return (a < b) ? a : b; }
 static float maxf(float a, float b) { return (a > b) ? a : b; }
 
+static gfx_color lerp565(gfx_color a, gfx_color b, float t)
+{
+    int ar = (a >> 11) & 0x1F, ag = (a >> 5) & 0x3F, ab = a & 0x1F;
+    int br = (b >> 11) & 0x1F, bg = (b >> 5) & 0x3F, bb = b & 0x1F;
+    int r = ar + (int)(((br - ar) * t) + 0.5f);
+    int gn = ag + (int)(((bg - ag) * t) + 0.5f);
+    int bl = ab + (int)(((bb - ab) * t) + 0.5f);
+    return (gfx_color)((r << 11) | (gn << 5) | bl);
+}
+
+/* A wedge's run on one row, with the pivot's hole cut out of its middle; the hub
+ * covers that hole afterwards. */
+static void wedge_span(gfx_t *g, int y, float x_lo, float x_hi, float c_inner, gfx_color c)
+{
+    if (x_lo > x_hi) return;
+    if (c_inner <= 0.0f) {
+        hspan(g, y, x_lo, x_hi, c);
+        return;
+    }
+    if (x_lo < -c_inner) hspan(g, y, x_lo, minf(x_hi, -c_inner), c);
+    if (x_hi > c_inner) hspan(g, y, maxf(x_lo, c_inner), x_hi, c);
+}
+
 /* The needle on one row: a run centred on its axis, wide at the pivot and tapering
  * to the tip. The width is divided by cos(angle) so the needle is as thick across
  * the dial as it is pointing straight up, and the last stretch narrows to a point
- * rather than ending in a flat. */
-static void needle_row(gfx_t *g, int y, float dy, float tan_a, float cos_a, gfx_color c)
+ * rather than ending in a flat. The edge is taken out of that width, not added to
+ * it: black goes down at full width and the fill sits a pixel inside on each side,
+ * so the needle keeps its size and the last stretch of the tip is all edge. */
+static void needle_row(gfx_t *g, int y, float dy, float tan_a, float cos_a, gfx_color fill)
 {
     float r = dy / cos_a;
     if (r > L_GAUGE_NEEDLE_R) return;
     float t = r / L_GAUGE_NEEDLE_R;
     float w = L_GAUGE_NEEDLE_W - (L_GAUGE_NEEDLE_W - L_GAUGE_NEEDLE_TIP_W) * t;
     float t2 = t * t, t4 = t2 * t2, t8 = t4 * t4;
-    float half = w * sqrtf(1.0f - t8) / cos_a;
     float x = dy * tan_a;
-    hspan(g, y, x - half, x + half, c);
+    float half = w * sqrtf(1.0f - t8) / cos_a;
+    hspan(g, y, x - half, x + half, COL_GAUGE_NEEDLE_EDGE);
+    float inner = half - (float)L_GAUGE_NEEDLE_EDGE / cos_a;
+    if (inner > 0.0f) hspan(g, y, x - inner, x + inner, fill);
 }
 
 void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
@@ -63,25 +123,38 @@ void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
     /* The wedges meet along radial lines: on a row dy above the pivot the boundary
      * at angle a crosses at dx = dy * tan(a), and the slate gap around it is
      * L_GAUGE_GAP_W / cos(a) wide in x. The two ends of the scale get no gap. */
-    float bound[ZONE_COUNT + 1];
-    float edge_tan[ZONE_COUNT + 1], edge_gap[ZONE_COUNT + 1];
-    bound[0] = GRAPH_MIN_C;
-    for (int z = 0; z < ZONE_COUNT; z++) bound[z + 1] = zone_upper_c((zone_t)z);
-    for (int i = 0; i <= ZONE_COUNT; i++) {
-        float a = angle_for(bound[i]) * DEG_TO_RAD;
+    float bound[SECTION_COUNT + 1];
+    float edge_tan[SECTION_COUNT + 1], edge_gap[SECTION_COUNT + 1];
+    section_bounds(bound);
+    for (int i = 0; i <= SECTION_COUNT; i++) {
+        float a = angle_for(bound[i], bound) * DEG_TO_RAD;
         edge_tan[i] = tanf(a);
-        edge_gap[i] = (i == 0 || i == ZONE_COUNT) ? 0.0f : (0.5f * L_GAUGE_GAP_W) / cosf(a);
+        edge_gap[i] = (i == 0 || i == SECTION_COUNT) ? 0.0f : (0.5f * L_GAUGE_GAP_W) / cosf(a);
     }
 
-    float needle_deg = angle_for(st->temp_c);
+    /* the last section's gradient, as radial bands of equal angle from orange to red.
+     * The bands stop at the section's own edge rather than at the tan of 90 degrees,
+     * which in float lands a hair past pi/2 and comes back negative. */
+    float band_tan[GRADIENT_STEPS];
+    gfx_color band_col[GRADIENT_STEPS];
+    float from = angle_for(bound[SECTION_COUNT - 1], bound);
+    for (int k = 0; k < GRADIENT_STEPS; k++) {
+        band_tan[k] = tanf((from + SECTION_ARC_DEG * (float)k / (float)GRADIENT_STEPS) * DEG_TO_RAD);
+    }
+    for (int k = 0; k < GRADIENT_STEPS; k++) {
+        band_col[k] = lerp565(section_col(SECTION_COUNT - 1), dash_zone_col(ZONE_OVERFIRE),
+                              ((float)k + 0.5f) / (float)GRADIENT_STEPS);
+    }
+
+    float needle_deg = angle_for(st->temp_c, bound);
     if (needle_deg < -NEEDLE_MAX_DEG) needle_deg = -NEEDLE_MAX_DEG;
     if (needle_deg > NEEDLE_MAX_DEG) needle_deg = NEEDLE_MAX_DEG;
     float needle_rad = needle_deg * DEG_TO_RAD;
     float needle_tan = tanf(needle_rad), needle_cos = cosf(needle_rad);
     /* in overfire the needle dims on the same half period as the number */
-    gfx_color needle_col = COL_OVERFIRE;
+    gfx_color needle_fill = COL_GAUGE_NEEDLE;
     if (st->zone == ZONE_OVERFIRE && ((now_ms / FLASH_PERIOD_MS) & 1u) != 0u) {
-        needle_col = COL_OVERFIRE_DIM;
+        needle_fill = COL_OVERFIRE_DIM;
     }
 
     /* only the rows of this band that the dial covers */
@@ -102,28 +175,29 @@ void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
 
         /* above the wedges' top there is nothing for them to fill; clipping them to
          * the collapsed chord would leave a one pixel column through the bezel */
-        for (int z = 0; c_zone > 0.0f && z < ZONE_COUNT; z++) {
-            float x_lo = (z == 0) ? -c_zone : dy * edge_tan[z] + edge_gap[z];
-            float x_hi = (z == ZONE_COUNT - 1) ? c_zone : dy * edge_tan[z + 1] - edge_gap[z + 1];
-            if (x_lo > c_zone || x_hi < -c_zone) continue; /* the row misses this zone */
+        for (int s = 0; c_zone > 0.0f && s < SECTION_COUNT; s++) {
+            float x_lo = (s == 0) ? -c_zone : dy * edge_tan[s] + edge_gap[s];
+            float x_hi = (s == SECTION_COUNT - 1) ? c_zone : dy * edge_tan[s + 1] - edge_gap[s + 1];
+            if (x_lo > c_zone || x_hi < -c_zone) continue; /* the row misses this section */
             x_lo = maxf(x_lo, -c_zone);
             x_hi = minf(x_hi, c_zone);
             if (x_lo > x_hi) continue;
 
-            gfx_color c = dash_zone_col((zone_t)z);
-            if (c_inner <= 0.0f) {
-                hspan(g, y, x_lo, x_hi, c);
-            } else {
-                /* the dark floor inside cuts the middle out of the row */
-                if (x_lo < -c_inner) hspan(g, y, x_lo, minf(x_hi, -c_inner), c);
-                if (x_hi > c_inner) hspan(g, y, maxf(x_lo, c_inner), x_hi, c);
+            if (s < SECTION_COUNT - 1) {
+                wedge_span(g, y, x_lo, x_hi, c_inner, section_col(s));
+                continue;
+            }
+            for (int k = 0; k < GRADIENT_STEPS; k++) {
+                /* the last band runs to the section's edge, flat end included */
+                float b = (k == GRADIENT_STEPS - 1) ? x_hi : minf(x_hi, dy * band_tan[k + 1]);
+                wedge_span(g, y, maxf(x_lo, dy * band_tan[k]), b, c_inner, band_col[k]);
             }
         }
 
         /* the needle is drawn over the white hub and disappears under the slate one */
         float c_hub = chord(L_GAUGE_HUB_R, dy);
         if (c_hub > 0.0f) hspan(g, y, -c_hub, c_hub, COL_FG);
-        if (st->temp_valid) needle_row(g, y, dy, needle_tan, needle_cos, needle_col);
+        if (st->temp_valid) needle_row(g, y, dy, needle_tan, needle_cos, needle_fill);
         float c_in = chord(L_GAUGE_HUB_IN_R, dy);
         if (c_in > 0.0f) hspan(g, y, -c_in, c_in, COL_GAUGE_FRAME);
         float c_dot = chord(L_GAUGE_HUB_DOT_R, dy);
