@@ -35,7 +35,7 @@ idf.py -B ../../build/esp32 build
 idf.py -B ../../build/esp32 -p /dev/ttyUSB0 flash monitor
 ```
 
-The sensor is a MAX6675 K-type converter on its own VSPI bus (SCLK 18, MISO 19, CS 27),
+The sensor is a MAX6675 K-type converter on the VSPI pins (SCLK 18, MISO 19, CS 27),
 behind the same `sensor_driver_t` the desktop sweep implements. A MAX6675 only converts
 while its chip select is high and needs up to 220 ms to finish, so `main/max6675.c`
 reads the chip every 250 ms and serves the cached value between reads while the engine
@@ -109,6 +109,81 @@ broker sees it go offline between polls and the far side shows the last retained
 To read it in Gladys: Settings -> Services -> MQTT pointed at the same broker
 (`mqtt://192.168.1.1:1883`, user `admin`), then the MQTT discovery page lists "Flue
 monitor" with its temperature feature.
+
+### Board reference
+
+The whole board, because "is that pin still free" comes up every time something gets
+added. The interfaces on it:
+
+| Interface | What it is |
+|---|---|
+| ESP32-WROOM-32E | The main control: everything below hangs off it |
+| microSD slot | Storage for characters, pictures and audio files |
+| RGB LED | Red, green and blue, each on its own IO |
+| Serial port | 1.25 mm 4P for an external USB-serial module: debugging and downloading |
+| Battery | 1.25 mm 2P for a 3.7 V polymer lithium cell, charged on board - mind the polarity |
+| BOOT key | Held at power on (or held while RESET is tapped) it enters download mode; otherwise an ordinary button |
+| Type-C | Power and downloading, wired to the one-click download circuit |
+| RESET key | Resets the ESP32 and, with it, the LCD |
+| Expand pin | 1.25 mm 2P: GND, 3.3V and IO35, which is input only |
+| Speaker | 1.25 mm 2P into the audio power amplifier |
+| SPI peripheral | 1.25 mm 4P for SPI devices - the same bus as the microSD slot - or ordinary IO |
+
+And every device on the board against the pin it takes, with what this build does with
+it:
+
+| Onboard device | Pin | Use here |
+|---|---|---|
+| LCD | IO15 | chip select, low active - `ili9341.c` |
+| | IO2 | command/data: high data, low command |
+| | IO14 | SPI clock |
+| | IO13 | SPI write data |
+| | IO12 | SPI read data - unused, the panel is only ever written |
+| | EN | panel reset, shared with the module's own reset, so `ili9341.c` resets it through SWRESET |
+| | IO21 | backlight, high = lit |
+| Touch | IO25 | SPI clock - `xpt2046.c`, bit-banged |
+| | IO32 | write data |
+| | IO39 | read data |
+| | IO33 | chip select, low active |
+| | IO36 | pen interrupt, low active, and the wake source a tap ends the doze through |
+| RGB LED | IO22 | red, common anode so low = on - unused |
+| | IO16 | green, likewise - unused |
+| | IO17 | blue, likewise - unused |
+| microSD | IO5 | card select, low active - `ili9341_init()` parks it high, see below |
+| | IO23 | write data - free, the thermocouple has nothing to write |
+| | IO18 | SPI clock - the MAX6675's clock |
+| | IO19 | read data - the MAX6675's MISO |
+| Audio | IO4 | amplifier enable, low = on - unused |
+| | IO26 | the DAC output into the amplifier - unused |
+| KEY | IO0 | the BOOT key: download mode select |
+| | EN | the RESET key |
+| Serial port | TXD0 (IO1) | the console the log goes out on |
+| | RXD0 (IO3) | the console the log comes in on |
+| Battery | IO34 | battery voltage ADC, input only - unused |
+| SPI peripheral | IO27 | chip select, low active - the MAX6675's CS; the rest of the header is IO18/IO19/IO23 above |
+| Expand pin | IO35 | input only - unused |
+
+What that comes down to for this build:
+
+- **The thermocouple sits on the SPI peripheral header**, the 1.25 mm 4P beside the
+  slot, and that header is the microSD's own bus: clock and read data are IO18 and IO19,
+  with the chip select on the header's own IO27. A card left in the slot would talk over
+  the MAX6675, which is why `ili9341_init()` drives IO5 high before the first frame.
+- **Almost every pin is spoken for.** The RGB LED has IO22, IO16 and IO17; the slot and
+  its header have IO5, IO18, IO19 and IO23; IO34 and IO35 are input only; the keys have
+  IO0 and EN; the log has IO1 and IO3. IO4 and IO26 are the only two left, and they are
+  the audio pair, so an active buzzer on a pin of its own would have to share with the
+  amplifier.
+- **The speaker header is an amplifier output, not a buzzer header.** It is a bridge
+  output from an 8002-series amp (marked `8002ECQD824`), so the two pins are the two
+  halves of the bridge: neither is ground, and the load goes across them. It wants a
+  4-8 Ω speaker; a passive piezo will sound, an active buzzer will not, because the
+  amp's input is AC-coupled and no DC reaches the output. Driving it takes both audio
+  pins - IO26 for the signal, IO4 held low to enable the amp - and nothing claims
+  either one yet.
+- **The Type-C socket will not take a C-to-C cable.** The board has no 5.1 kΩ pull-downs
+  on CC1/CC2, so a C-to-C source - a charger, a monitor, a computer - never turns VBUS
+  on and the board does not power up at all. Any A-to-C cable works, from any source.
 
 ## What it shows
 
