@@ -57,6 +57,21 @@
 /* ---------------- presentation ---------------- */
 #define FLASH_PERIOD_MS 500   /* overfire blink, half period */
 
+/* ---------------- alarm ----------------
+ * Two states are worth hearing and not just seeing, and only those two power the
+ * amplifier: a dead thermocouple chirps now and then so it is not silently showing a
+ * fault on a display nobody is looking at, and overfire plays a two tone alarm for as
+ * long as it lasts. */
+#define ALARM_CHIRP_PERIOD_MS 10000u  /* sensor fault: chirp this often */
+#define ALARM_CHIRP_HZ 3000u
+#define ALARM_TONE_A_HZ 800u          /* overfire: these two alternate */
+#define ALARM_TONE_B_HZ 1000u
+#define ALARM_AMP_LEAD_MS 100u        /* the amplifier needs this long out of shutdown
+                                      * before it passes anything, so the first sound of
+                                      * an episode waits for it */
+#define ALARM_MUTE_MS 300000u         /* a tap on the panel silences a sounding alarm for
+                                      * this long */
+
 /* ---------------- live dev harness (desktop sweep) ----------------
  * The sweep runs on a virtual clock: the engine sees SWEEP_TIME_SCALE simulated
  * seconds for every wall clock second, so rates, zone dwell and the hour graph

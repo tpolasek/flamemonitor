@@ -20,7 +20,8 @@ cmake -S . -B build && cmake --build build
 ```
 
 Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature,
-a mouse click stands in for a tap on the panel (swap graph/gauge, wake from idle).
+a mouse click stands in for a tap on the panel (swap graph/gauge, wake from idle, mute
+the alarm).
 
 ## Build and flash (ESP32)
 
@@ -63,7 +64,7 @@ that sees a press is the tap, a finger held down never repeats, and a press with
 `TAP_REPEAT_MS` of the last tap is the same touch, because a resistive panel chatters as
 pressure varies.
 
-A tap does one of two things. On a running device it swaps the lower panel between the
+A tap does one of three things. On a running device it swaps the lower panel between the
 hour graph and the half gauge (`ui/gauge.c`): a 180° dial in the graph's slot in three
 equal wedges - yellow for cold, green for optimal, and one from orange to red that
 covers too hot and overfire together, since on a stove they are one warning that gets
@@ -72,7 +73,8 @@ different rate through each, linear within a wedge. The wedges run in to the whi
 inside a slim slate bezel, with a red needle edged in black pointing at the live
 temperature, dimming in step with the number's overfire blink and hidden on a sensor
 fault. On a dozing device it only wakes the display and restarts the idle countdown,
-leaving the view as it was, so the tap that wakes it does not also switch it.
+leaving the view as it was, so the tap that wakes it does not also switch it. And if an
+alarm is active, the same tap silences it for five minutes (see Alarm below).
 
 ### WiFi and MQTT
 
@@ -153,8 +155,8 @@ it:
 | | IO23 | write data - free, the thermocouple has nothing to write |
 | | IO18 | SPI clock - the MAX6675's clock |
 | | IO19 | read data - the MAX6675's MISO |
-| Audio | IO4 | amplifier enable, low = on - unused |
-| | IO26 | the DAC output into the amplifier - unused |
+| Audio | IO4 | amplifier enable, low = on - `main/audio.c` gates it on the alarm |
+| | IO26 | square wave into the amplifier - `main/audio.c` |
 | KEY | IO0 | the BOOT key: download mode select |
 | | EN | the RESET key |
 | Serial port | TXD0 (IO1) | the console the log goes out on |
@@ -171,16 +173,15 @@ What that comes down to for this build:
   the MAX6675, which is why `ili9341_init()` drives IO5 high before the first frame.
 - **Almost every pin is spoken for.** The RGB LED has IO22, IO16 and IO17; the slot and
   its header have IO5, IO18, IO19 and IO23; IO34 and IO35 are input only; the keys have
-  IO0 and EN; the log has IO1 and IO3. IO4 and IO26 are the only two left, and they are
-  the audio pair, so an active buzzer on a pin of its own would have to share with the
-  amplifier.
+  IO0 and EN; the log has IO1 and IO3; the alarm has IO4 and IO26. Nothing is left over,
+  so the next peripheral has to share a bus or a pin.
 - **The speaker header is an amplifier output, not a buzzer header.** It is a bridge
   output from an 8002-series amp (marked `8002ECQD824`), so the two pins are the two
   halves of the bridge: neither is ground, and the load goes across them. It wants a
   4-8 Ω speaker; a passive piezo will sound, an active buzzer will not, because the
   amp's input is AC-coupled and no DC reaches the output. Driving it takes both audio
-  pins - IO26 for the signal, IO4 held low to enable the amp - and nothing claims
-  either one yet.
+  pins - IO26 for the signal, IO4 held low to enable the amp - which is what
+  `main/audio.c` does behind `audio_driver_t` (see Alarm below).
 - **The Type-C socket will not take a C-to-C cable.** The board has no 5.1 kΩ pull-downs
   on CC1/CC2, so a C-to-C source - a charger, a monitor, a computer - never turns VBUS
   on and the board does not power up at all. Any A-to-C cable works, from any source.
@@ -233,16 +234,17 @@ screen geometry is in `src/ui/layout.h`.
 
 ```
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
-              history ring, zone/dwell/reload, idle watchdog, tap detection, engine
-              that publishes app_state_t
+              history ring, zone/dwell/reload, idle watchdog, tap detection, alarm
+              policy, engine that publishes app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
               procedural flame and edge fire in flame.c and the half gauge in gauge.c
-src/platform/ sensor.h, touch.h and power.h (shared driver contracts) + desktop/
-              (raylib window, sweep sensor, mouse as the panel, no-op power driver,
-              burn profiles, screenshot harness, selftest) and esp32/ (ESP-IDF
-              project: MAX6675 sensor, XPT2046 touch, ILI9341 panel driver, light
-              sleep power driver and the device render loop)
+src/platform/ sensor.h, touch.h, power.h and audio.h (shared driver contracts) +
+              desktop/ (raylib window, sweep sensor, mouse as the panel, no-op power
+              and audio drivers, burn profiles, screenshot harness, selftest) and
+              esp32/ (ESP-IDF project: MAX6675 sensor, XPT2046 touch, ILI9341 panel
+              driver, LEDC speaker driver, light sleep power driver and the device
+              render loop)
 ```
 
 ## Font
@@ -394,6 +396,62 @@ down with `DOWN`): the virtual clock keeps running while the sweep is paused, so
 simulated cold minutes pass in about 12 real seconds; a click on the window wakes it.
 The transitions are logged to stderr, which is unbuffered; logging them to stdout
 instead means nothing appears when output is redirected or the process is killed.
+
+## Alarm
+
+Two states are worth hearing and not only seeing, and `core/alarm.c` is the policy for
+both: a **sensor fault**, which would otherwise sit unnoticed on a display nobody is
+looking at, chirps every ten seconds, and **overfire** plays a two tone alarm for as long
+as it lasts. The fault wins if both are true - with no reading, the zone is not a
+measurement - and a filter that is still warming up is not a fault.
+
+| State | Sound |
+|---|---|
+| Sensor fault | Two 3000 Hz blips, 400 ms each with a 100 ms gap, every 10 s |
+| Overfire | 800 Hz and 1000 Hz alternating, 250 ms each, for as long as it lasts |
+| Anything else | Silent, and the amplifier is powered down |
+
+The amplifier is only powered while there is something to say. It idles at a few
+milliamps and hisses, so that is worth doing for its own sake, and it is also what keeps
+the speaker silent through the idle doze: nothing sounds while the panel is blank. The
+first sound of an episode waits `ALARM_AMP_LEAD_MS` after the amplifier is enabled,
+because the chip needs that long to come out of shutdown and would otherwise swallow the
+start of the chirp.
+
+Patterns are computed from `now_ms` rather than played for a duration, so nothing ever
+blocks the render loop: `alarm_update()` says what should be sounding now and the
+platform makes it so. The loop applies the **tone before the amplifier**: on the way
+down the note stops before the amp is powered off, so it is not cut off mid tone, and
+when a mute expires the amp comes back onto a signal that is already running. The start
+of an episode is the other way round on purpose - the amplifier first, the tone
+`ALARM_AMP_LEAD_MS` later. Since all of it is sampled once a frame, the blips and gaps
+are quantised to the frame period - which is why the blips run to hundreds of
+milliseconds rather than something the loop could step straight over.
+
+The waveform lives behind `platform/audio.h`, mirroring `power.h` and `touch.h`. The
+desktop has no speaker, so its driver does nothing and the live window logs the policy's
+decisions instead (`audio: amplifier on`); the ESP32 drives a square wave on IO26 with
+LEDC into the 8002 amplifier behind the speaker header, with the amp's enable on IO4.
+
+```
+I (00:00:00.639) audio: speaker on IO26, amplifier enable on IO4 (low = on)
+I (00:00:00.842) max6675: first frame 0x7FFD -> 1023.75C (thermocouple open)
+I (00:00:00.851) firemonitor: amplifier on
+```
+
+The policy is pure C and covered by `--selftest`: the chirp's phases and period, the
+alarm's alternation, the lead before the first sound, a fault on top of an overfire
+still reading as the fault, and the mute falling due and running out.
+
+**A tap on the panel silences it for five minutes** (`ALARM_MUTE_MS`), amplifier
+included. The tap counts whenever an alarm is active rather than only while a tone is
+audible: during a fault the chirp occupies 0.9 s of every 10, and insisting the tap
+land inside one of them would make the one control the panel has nearly unusable. So a
+tap that swaps the view during a fault silences the chirp with it, and a tap while it is
+already muted starts the five minutes over, so repeated taps keep pushing the silence
+out. The mute is a window rather than a reprieve for the episode that caused it, so a
+second overfire inside it stays silent too; when it runs out, whatever is sounding
+picks up again mid-pattern.
 
 ## Screenshot harness
 

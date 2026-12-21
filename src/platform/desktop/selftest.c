@@ -2,8 +2,10 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "config.h"
+#include "core/alarm.h"
 #include "core/engine.h"
 #include "core/history.h"
 #include "core/idle.h"
@@ -293,6 +295,79 @@ static void test_tap(void)
           !tap_update(&t, false, 900u) && tap_update(&t, true, 700u + TAP_REPEAT_MS));
 }
 
+static void test_alarm(void)
+{
+    alarm_state_t a;
+    alarm_init(&a);
+    app_state_t st;
+    memset(&st, 0, sizeof st);
+
+    alarm_sound_t snd = alarm_update(&a, &st, 1000u);
+    check("nothing sounds while the burn is fine", !snd.amp_on && snd.hz == 0u);
+    check("a filter still warming up is not an alarm", !snd.amp_on && snd.hz == 0u);
+
+    /* the amplifier comes on at once; the chirp itself waits for it to wake */
+    st.sensor_fault = true;
+    snd = alarm_update(&a, &st, 2000u);
+    check("a sensor fault powers the amplifier", snd.amp_on);
+    check("nothing sounds while the amplifier wakes", snd.hz == 0u);
+
+    uint32_t chirp_at = 2000u + ALARM_AMP_LEAD_MS;
+    check("the chirp starts once the amplifier is awake",
+          alarm_update(&a, &st, chirp_at).hz == ALARM_CHIRP_HZ);
+    check("then it goes quiet",
+          alarm_update(&a, &st, chirp_at + ALARM_CHIRP_PERIOD_MS / 2u).hz == 0u);
+    check("and chirps again one period later",
+          alarm_update(&a, &st, chirp_at + ALARM_CHIRP_PERIOD_MS).hz == ALARM_CHIRP_HZ);
+    check("the amplifier stays on between chirps",
+          alarm_update(&a, &st, chirp_at + ALARM_CHIRP_PERIOD_MS / 2u).amp_on);
+
+    /* overfire alternates its two tones for as long as it lasts */
+    st.sensor_fault = false;
+    st.temp_valid = true;
+    st.zone = ZONE_OVERFIRE;
+    snd = alarm_update(&a, &st, 70000u);
+    check("overfire powers the amplifier", snd.amp_on);
+
+    uint32_t alarm_at = 70000u + ALARM_AMP_LEAD_MS;
+    unsigned first = alarm_update(&a, &st, alarm_at).hz;
+    check("the alarm opens on the first tone", first == ALARM_TONE_A_HZ);
+    bool swapped = false, only_two = true;
+    for (uint32_t t = 0; t < 2000u; t += 50u) {
+        unsigned hz = alarm_update(&a, &st, alarm_at + t).hz;
+        if (hz != ALARM_TONE_A_HZ && hz != ALARM_TONE_B_HZ) only_two = false;
+        if (hz != first) swapped = true;
+    }
+    check("the alarm alternates", swapped);
+    check("and only ever plays its two tones", only_two);
+
+    /* a probe can burn out during the overfire it is reporting */
+    st.sensor_fault = true;
+    check("a fault on top of overfire is still the fault",
+          alarm_update(&a, &st, 90000u).hz == 0u &&
+              alarm_update(&a, &st, 90000u + ALARM_AMP_LEAD_MS).hz == ALARM_CHIRP_HZ);
+
+    st.sensor_fault = false;
+    st.zone = ZONE_OPTIMAL;
+    snd = alarm_update(&a, &st, 100000u);
+    check("a healthy burn powers the amplifier down", !snd.amp_on && snd.hz == 0u);
+
+    /* a tap silences a sounding alarm, but only a sounding one: otherwise every tap
+     * that swaps the view would disarm the alarm for the next five minutes */
+    check("a tap with no alarm active arms nothing", !alarm_mute(&a, 110000u));
+
+    st.zone = ZONE_OVERFIRE;
+    alarm_update(&a, &st, 120000u);
+    uint32_t mute_at = 120000u + ALARM_AMP_LEAD_MS;
+    check("a tap while it sounds arms the mute", alarm_mute(&a, mute_at));
+    snd = alarm_update(&a, &st, mute_at + 250u);
+    check("and the alarm falls silent", !snd.amp_on && snd.hz == 0u);
+    check("for the whole five minutes",
+          alarm_update(&a, &st, mute_at + ALARM_MUTE_MS - 1000u).hz == 0u);
+    check("then it sounds again",
+          alarm_update(&a, &st, mute_at + ALARM_MUTE_MS + 250u).hz != 0u);
+}
+
 int selftest_run(void)
 {
     failures = 0;
@@ -314,6 +389,8 @@ int selftest_run(void)
     test_idle_touch();
     printf("touch\n");
     test_tap();
+    printf("alarm\n");
+    test_alarm();
     printf("engine\n");
     test_engine();
 

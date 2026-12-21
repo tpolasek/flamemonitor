@@ -5,9 +5,11 @@
 #include "raylib.h"
 
 #include "config.h"
+#include "core/alarm.h"
 #include "core/engine.h"
 #include "core/idle.h"
 #include "core/tap.h"
+#include "platform/audio.h"
 #include "platform/desktop/sensor_sweep.h"
 #include "platform/power.h"
 #include "platform/desktop/shot.h"
@@ -35,7 +37,7 @@ static void usage(void)
            "      --set temp=310 rate=-4.5 rate15=-20 dwell_s=360 reload=12.5 fault=0\n"
            "           view=gauge (the lower panel a tap switches to)\n\n"
            "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature,\n"
-           "           click = tap the panel (swap graph/gauge, wake from idle)\n");
+           "           click = tap the panel (swap graph/gauge, wake from idle, mute the alarm)\n");
 }
 
 /* The demo burn starts at DEMO_CLOCK_START_S and runs on the virtual clock, so the
@@ -95,6 +97,8 @@ static int run_live(void)
     drv->init();
     const touch_driver_t *touch = touch_driver();
     touch->init();
+    const audio_driver_t *audio = audio_driver();
+    audio->init();
 
     engine_t engine;
     app_state_t st;
@@ -104,10 +108,13 @@ static int run_live(void)
     const power_driver_t *power = power_driver();
     idle_state_t idle;
     tap_state_t tap;
+    alarm_state_t alarm;
     idle_init(&idle);
     tap_init(&tap);
+    alarm_init(&alarm);
     idle_action_t idle_last = IDLE_RUN;
-    bool asleep = false;
+    bool asleep = false, amp_on = false;
+    unsigned sounding_hz = 0;
     sensor_reading_t raw = {false, false, 0.0f};
 
     uint32_t next_sample = 0;
@@ -130,6 +137,10 @@ static int run_live(void)
                 fprintf(stderr, "power: tapped, resuming\n");
             } else {
                 st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
+            }
+            if (alarm_mute(&alarm, wall_ms)) {
+                fprintf(stderr, "audio: alarm muted for %us\n",
+                        (unsigned)(ALARM_MUTE_MS / 1000u));
             }
         }
 
@@ -171,6 +182,25 @@ static int run_live(void)
              * windows measured in seconds: it starts over, as it does at boot */
             engine_init(&engine);
             asleep = false;
+        }
+
+        /* the pattern runs on the wall clock like the overfire blink does: at
+         * SWEEP_TIME_SCALE the virtual clock would run the alarm 48x too fast. The
+         * desktop driver is silent, so this only logs the policy's decisions */
+        alarm_sound_t snd = alarm_update(&alarm, &st, wall_ms);
+        if (asleep) {
+            snd.amp_on = false;
+            snd.hz = 0;
+        }
+        if (snd.hz != sounding_hz) {
+            if (snd.hz) audio->tone(snd.hz);
+            else audio->quiet();
+            sounding_hz = snd.hz;
+        }
+        if (snd.amp_on != amp_on) {
+            fprintf(stderr, "audio: amplifier %s\n", snd.amp_on ? "on" : "off");
+            audio->amp(snd.amp_on);
+            amp_on = snd.amp_on;
         }
 
         if (asleep) {

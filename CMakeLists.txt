@@ -27,6 +27,7 @@ add_executable(firemonitor
   src/core/engine.c
   src/core/idle.c
   src/core/tap.c
+  src/core/alarm.c
   src/gfx/gfx.c
   src/gfx/font.c
   src/ui/dashboard.c
@@ -34,6 +35,7 @@ add_executable(firemonitor
   src/ui/gauge.c
   src/platform/desktop/power.c
   src/platform/desktop/touch.c
+  src/platform/desktop/audio.c
   src/platform/desktop/sensor_sweep.c
   src/platform/desktop/profile.c
   src/platform/desktop/shot.c

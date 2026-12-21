@@ -1,13 +1,14 @@
 # Only this directory is device specific: core/, gfx/ and ui/ are the same files the
 # desktop build compiles. max6675.c is the sensor behind sensor_driver_t, xpt2046.c the
-# panel behind touch_driver_t, and power.c parks the chip between idle polls (see
-# core/idle.h and platform/power.h).
+# panel behind touch_driver_t, audio.c the speaker behind audio_driver_t, and power.c
+# parks the chip between idle polls (see core/idle.h and platform/power.h).
 idf_component_register(
     SRCS
         "main.c"
         "ili9341.c"
         "max6675.c"
         "xpt2046.c"
+        "audio.c"
         "power.c"
         "net.c"
         "../../../core/temp_filter.c"
@@ -17,11 +18,12 @@ idf_component_register(
         "../../../core/engine.c"
         "../../../core/idle.c"
         "../../../core/tap.c"
+        "../../../core/alarm.c"
         "../../../gfx/gfx.c"
         "../../../gfx/font.c"
         "../../../ui/dashboard.c"
         "../../../ui/flame.c"
         "../../../ui/gauge.c"
     INCLUDE_DIRS "../../../"
-    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_timer esp_wifi esp_event esp_netif nvs_flash
+    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_driver_ledc esp_timer esp_wifi esp_event esp_netif nvs_flash
 )

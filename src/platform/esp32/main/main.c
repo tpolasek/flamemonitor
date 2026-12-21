@@ -9,10 +9,12 @@
 #include "freertos/task.h"
 
 #include "config.h"
+#include "core/alarm.h"
 #include "core/engine.h"
 #include "core/idle.h"
 #include "core/tap.h"
 #include "gfx/gfx.h"
+#include "platform/audio.h"
 #include "platform/esp32/main/ili9341.h"
 #include "platform/esp32/main/net.h"
 #include "platform/power.h"
@@ -65,8 +67,10 @@ void app_main(void)
     const sensor_driver_t *drv = sensor_driver();
     const touch_driver_t *touch = touch_driver();
     const power_driver_t *power = power_driver();
+    const audio_driver_t *audio = audio_driver();
     idle_state_t idle;
     tap_state_t tap;
+    alarm_state_t alarm;
 
     ESP_LOGI(TAG, "%dx%d in %d row bands, idle after %us cold", SCREEN_W, SCREEN_H,
              FB_BAND_H, (unsigned)IDLE_AFTER_S);
@@ -76,6 +80,7 @@ void app_main(void)
     /* a failed sensor still leaves the dashboard running with a fault on screen */
     drv->init();
     touch->init();
+    audio->init();
 
     /* bring up is asynchronous: the panel and the sensor do not wait for the network */
     ESP_ERROR_CHECK(net_start());
@@ -84,6 +89,7 @@ void app_main(void)
     engine_init(&engine);
     idle_init(&idle);
     tap_init(&tap);
+    alarm_init(&alarm);
     gfx_init(&g, band, SCREEN_W, FB_BAND_H);
 
     const int64_t t0_us = esp_timer_get_time();
@@ -94,14 +100,15 @@ void app_main(void)
     float last_sent = 0.0f;
     unsigned frames = 0;
     bool backlit = false, layout_reported = false, was_online = false, have_sent = false;
-    bool asleep = false;
+    bool asleep = false, amp_on = false;
+    unsigned sounding_hz = 0;
     sensor_reading_t raw = {false, false, 0.0f};
 
     for (;;) {
         uint32_t now_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000);
 
         /* a tap wakes a dozing device and leaves the view as it was; otherwise it
-         * swaps the hour graph for the gauge */
+         * swaps the hour graph for the gauge. Either way it silences a sounding alarm */
         touch_point_t point;
         if (tap_update(&tap, touch->read(&point), now_ms)) {
             if (idle_touch(&idle, now_ms / 1000u) == IDLE_WAKE) {
@@ -110,6 +117,9 @@ void app_main(void)
                 st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
                 ESP_LOGI(TAG, "tap at (%d, %d), %s", point.x, point.y,
                          (st.view == VIEW_GAUGE) ? "gauge" : "graph");
+            }
+            if (alarm_mute(&alarm, now_ms)) {
+                ESP_LOGI(TAG, "alarm muted for %us", (unsigned)(ALARM_MUTE_MS / 1000u));
             }
         }
 
@@ -149,6 +159,26 @@ void app_main(void)
             backlit = false; /* relight only once a whole frame is back on the panel */
             asleep = false;
             ESP_LOGI(TAG, "resuming");
+        }
+
+        /* nothing sounds while the device dozes, so the amplifier is powered down with
+         * everything else rather than left hissing through the doze */
+        alarm_sound_t snd = alarm_update(&alarm, &st, now_ms);
+        if (asleep) {
+            snd.amp_on = false;
+            snd.hz = 0;
+        }
+        /* the tone before the amplifier: on the way up the amp wakes onto a signal that
+         * is already running, and on the way down it is not cut off mid note */
+        if (snd.hz != sounding_hz) {
+            if (snd.hz) audio->tone(snd.hz);
+            else audio->quiet();
+            sounding_hz = snd.hz;
+        }
+        if (snd.amp_on != amp_on) {
+            audio->amp(snd.amp_on);
+            amp_on = snd.amp_on;
+            ESP_LOGI(TAG, "amplifier %s", amp_on ? "on" : "off");
         }
 
         /* nothing to push while the backlight is off */
