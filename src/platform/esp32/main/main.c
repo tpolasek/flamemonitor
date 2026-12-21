@@ -124,14 +124,22 @@ void app_main(void)
         }
 
         /* skip ahead rather than catch up thousands of samples after a stall - and
-         * after a 60 s doze, which is a stall by construction */
-        if ((uint32_t)(now_ms - next_sample) > 5000u) next_sample = now_ms;
+         * after a 60 s doze, which is a stall by construction. Signed, because
+         * next_sample normally sits one sample ahead of now and a frame that lands
+         * early must not read as five seconds of catching up to do */
+        if ((int32_t)(now_ms - next_sample) > 5000) next_sample = now_ms;
         while ((int32_t)(now_ms - next_sample) >= 0) {
+            /* a read that fails is a fault rather than a gap: the engine only ever
+             * learns the sensor is dead through a sample, and without one the display
+             * would freeze on the last median while the flue climbed unheard */
             sensor_reading_t r;
-            if (drv->read(&r, next_sample)) {
-                raw = r;
-                engine_sample(&engine, &r, next_sample);
+            if (!drv->read(&r, next_sample)) {
+                r.valid = false;
+                r.fault = true;
+                r.celsius = 0.0f;
             }
+            raw = r;
+            engine_sample(&engine, &r, next_sample);
             next_sample += SAMPLE_MS;
         }
         engine_publish(&engine, &st, now_ms);

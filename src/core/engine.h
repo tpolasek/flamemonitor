@@ -31,7 +31,7 @@ typedef enum {
 /* Flat read model: the only thing the UI looks at. */
 typedef struct {
     bool temp_valid;
-    float temp_c; /* 10 s median */
+    float temp_c; /* MEDIAN_WINDOW_S median */
 
     bool rate_fast_valid;
     float rate_fast_cpm; /* degC per minute over the last 5 minutes */

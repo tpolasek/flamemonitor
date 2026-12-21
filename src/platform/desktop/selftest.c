@@ -47,7 +47,7 @@ static void test_median(void)
     tf_init(&tf);
     for (int i = 0; i < 50; i++) tf_push(&tf, 20.0f);
     for (int i = 0; i < 50; i++) tf_push(&tf, 40.0f);
-    check_near("median over the 10s window", tf_median(&tf), 30.0f, 0.001f);
+    check_near("median over the whole window", tf_median(&tf), 30.0f, 0.001f);
 }
 
 static void test_rate(void)
@@ -186,7 +186,9 @@ static void test_engine(void)
 
     /* 60 s of steady 300C at SAMPLE_HZ, sampled through the public API */
     sensor_reading_t r = {true, false, 300.0f};
-    for (int i = 0; i < 60 * SAMPLE_HZ; i++) engine_sample(&e, &r, (uint32_t)(i * 100));
+    for (int i = 0; i < 60 * SAMPLE_HZ; i++) {
+        engine_sample(&e, &r, (uint32_t)(i * (1000 / SAMPLE_HZ)));
+    }
     engine_publish(&e, &st, 60000u);
 
     check("steady temp is valid", st.temp_valid);

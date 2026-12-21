@@ -20,9 +20,13 @@
 #define ZONE_TOO_HOT_MAX_C 470.0f  /* Too Hot below this; above = Overfire */
 #define ZONE_COUNT 4
 
-/* ---------------- signal processing ---------------- */
-#define SAMPLE_HZ 10           /* sensor sampling rate */
-#define MEDIAN_WINDOW_S 10     /* displayed temp = median over this span */
+/* ---------------- signal processing ----------------
+ * The device samples once per 50 ms frame, and the median runs over the last 5 s of
+ * that rather than a longer span: the filter is there to shake off thermocouple noise,
+ * not to smooth away the moment a burn runs away, and 100 samples is plenty for the
+ * first job while costing half the delay of a 10 s window. */
+#define SAMPLE_HZ 20           /* sensor sampling rate */
+#define MEDIAN_WINDOW_S 5      /* displayed temp = median over this span */
 /* Both rates are least squares slopes over 1 Hz points, reported in degC per minute;
  * the windows only differ in how far back they look. */
 #define RATE_FAST_S 300        /* 5 minute window */

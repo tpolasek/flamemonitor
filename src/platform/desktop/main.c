@@ -144,15 +144,22 @@ static int run_live(void)
             }
         }
 
-        /* skip ahead rather than catch up thousands of samples after a stall */
-        if ((uint32_t)(sim_ms - next_sample) > 5000u) next_sample = sim_ms;
+        /* skip ahead rather than catch up thousands of samples after a stall. Signed,
+         * because next_sample normally sits one sample ahead of now and a loop that
+         * lands early must not read as five seconds of catching up to do */
+        if ((int32_t)(sim_ms - next_sample) > 5000) next_sample = sim_ms;
 
         while ((int32_t)(sim_ms - next_sample) >= 0) {
+            /* a read that fails is a fault rather than a gap, so a dead sensor reaches
+             * the engine instead of leaving the display frozen on its last median */
             sensor_reading_t r;
-            if (drv->read(&r, next_sample)) {
-                raw = r;
-                engine_sample(&engine, &r, next_sample);
+            if (!drv->read(&r, next_sample)) {
+                r.valid = false;
+                r.fault = true;
+                r.celsius = 0.0f;
             }
+            raw = r;
+            engine_sample(&engine, &r, next_sample);
             next_sample += SAMPLE_MS;
         }
 

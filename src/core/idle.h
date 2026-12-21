@@ -28,7 +28,7 @@ typedef struct {
 
 void idle_init(idle_state_t *st);
 
-/* Feed this a raw reading rather than the engine's 10 s median: a device that has
+/* Feed this a raw reading rather than the engine's median: a device that has
  * been asleep has no warmed up filter to publish from. */
 idle_action_t idle_update(idle_state_t *st, bool temp_valid, float temp_c, uint32_t now_s);
 

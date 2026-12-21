@@ -40,13 +40,18 @@ The sensor is a MAX6675 K-type converter on the VSPI pins (SCLK 18, MISO 19, CS 
 behind the same `sensor_driver_t` the desktop sweep implements. A MAX6675 only converts
 while its chip select is high and needs up to 220 ms to finish, so `main/max6675.c`
 reads the chip every 250 ms and serves the cached value between reads while the engine
-keeps sampling at `SAMPLE_HZ`; polling it faster would starve the conversion and freeze
+keeps sampling at `SAMPLE_HZ` (20 - one sample per 50 ms frame) into a median over
+`MEDIAN_WINDOW_S` (5 s); polling it faster would starve the conversion and freeze
 the reading at its boot value. The engine runs on the wall clock - a real flue cannot be
 accelerated - and an open thermocouple raises `fault`, which the big number's slot shows as
-`SENSOR FAULT`. The idle watchdog puts the device into light sleep once the flue has been
-cold for `IDLE_AFTER_S` (see below), the graph's clock label runs on
-`DEMO_CLOCK_START_S` because there is no SNTP yet, and `main/ili9341.c` owns the panel
-wiring and its MADCTL rotation; the loop logs fps and free heap every 10 s.
+`SENSOR FAULT`. A read that *fails* is fed to the engine as a fault too, and for the same
+reason: the engine only ever learns the sensor is dead through a sample, so a driver that
+cannot read the chip raises `SENSOR FAULT` and the chirp rather than leaving the display
+frozen on its last median while the flue climbs unheard. The idle watchdog puts the
+device into light sleep once the flue has been cold for `IDLE_AFTER_S` (see below), the
+graph's clock label runs on `DEMO_CLOCK_START_S` because there is no SNTP yet, and
+`main/ili9341.c` owns the panel wiring and its MADCTL rotation; the loop logs fps and
+free heap every 10 s.
 
 ### Touch
 
@@ -78,7 +83,7 @@ alarm is active, the same tap silences it for five minutes (see Alarm below).
 
 ### WiFi and MQTT
 
-The device joins the LAN as a station and publishes the 10 s median as a plain number on
+The device joins the LAN as a station and publishes the median as a plain number on
 `<prefix>/temperature` (default `flamemonitor/temperature`): on a 15 s heartbeat, or
 sooner once it has moved more than 1 °C since the last send, but never more than once a
 second so a fast ramp cannot flood the broker. On every connect it also announces
@@ -190,7 +195,7 @@ What that comes down to for this build:
 
 | Panel | Content |
 |---|---|
-| Big number | Exhaust temperature, median over the last 10 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
+| Big number | Exhaust temperature, median over the last 5 s, in the zone's colour. In overfire it blinks red at 2 Hz, between bright and a dim ghost; a sensor fault prints `SENSOR FAULT` in its place |
 | Two columns | `RATE 5MIN` and `RATE 15MIN`: the average rate of change over the last 5 and the last 15 minutes in °C/min (least squares over 1 Hz points), each with an up/down triangle and a `°C` suffix, orange for rising, blue for falling |
 | Graph | Last hour (15 s per column) with the zone bands as horizontal bars, labelled with the temperature at each boundary, the live temperature beside the newest sample, and the clock span it covers |
 | Gauge | In the graph's slot once the panel is tapped: a 180° dial in three equal 60° wedges - yellow, green, and orange fading to red across too hot and overfire - running in to the hub inside a slim slate bezel, with a red needle edged in black on the white hub at the live temperature, moving at a different rate through each wedge. A second tap brings the graph back |
@@ -383,7 +388,7 @@ What it comes down to:
   cold goes straight back to sleep without bringing the link up; a resume does, and
   the first reading goes out as soon as the broker is back.
 - **The engine starts over on resume.** While dozing the loop feeds it one sample a
-  poll, so the 10 s median would take dozens of polls to notice a relight (the idle
+  poll, so the median would take dozens of polls to notice a relight (the idle
   watchdog runs on the raw reading for that reason) and the rate windows would blend
   samples taken a minute apart into windows measured in seconds. Resuming re-inits it
   exactly as at boot: `--` for ten seconds, then the number, rates appearing as their
