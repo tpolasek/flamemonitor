@@ -18,6 +18,7 @@
 #include "platform/audio.h"
 #include "platform/esp32/main/ili9341.h"
 #include "platform/esp32/main/net.h"
+#include "platform/esp32/main/ota.h"
 #include "platform/power.h"
 #include "platform/sensor.h"
 #include "platform/touch.h"
@@ -86,6 +87,11 @@ void app_main(void)
 
     /* bring up is asynchronous: the panel and the sensor do not wait for the network */
     ESP_ERROR_CHECK(net_start());
+
+    /* the update endpoint listens before the link is up, so it is reachable the moment
+     * WiFi connects. A device that cannot start it is still a working monitor */
+    esp_err_t ota_err = ota_start();
+    if (ota_err != ESP_OK) ESP_LOGW(TAG, "no update endpoint: %s", esp_err_to_name(ota_err));
 
     static gfx_t g;
     engine_init(&engine);
@@ -157,6 +163,8 @@ void app_main(void)
          * take many polls to notice a relight */
         idle_action_t act = idle_update(&idle, raw.valid && !raw.fault, raw.celsius,
                                         now_ms / 1000u);
+        /* a firmware is landing over the link the doze would take down with it */
+        if (ota_busy()) act = IDLE_RUN;
 
         /* the link is dropped for the whole doze, not just at the transition, so it
          * follows the action rather than the log */
@@ -167,6 +175,11 @@ void app_main(void)
                      (unsigned)IDLE_POLL_S);
         } else if (asleep && act != IDLE_SLEEP) {
             net_resume();
+            /* the socket may not have survived the link going down, and a device that
+             * has dozed once must still be updatable */
+            esp_err_t ota_err = ota_start();
+            if (ota_err != ESP_OK) ESP_LOGW(TAG, "update endpoint back up: %s",
+                                            esp_err_to_name(ota_err));
             /* the engine would otherwise blend samples taken a minute apart into
              * windows measured in seconds: it starts over, as it does at boot, and so
              * does the blank policy, which has a whole new burn to look at */
@@ -234,6 +247,9 @@ void app_main(void)
 
         int64_t beat_us = esp_timer_get_time();
         if (beat_us >= next_beat_us) {
+            /* one full heartbeat of sampling, rendering and publishing is what it takes
+             * to trust a newly uploaded firmware; until then a reset rolls it back */
+            ota_mark_valid();
             char link[40];
             net_status(link, sizeof link);
             ESP_LOGI(TAG, "%u fps, %u KB free heap, %s%s", frames / HEARTBEAT_S,

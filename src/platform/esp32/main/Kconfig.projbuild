@@ -28,4 +28,13 @@ menu "firemonitor"
         help
             Readings go to <prefix>/temperature.
 
+    config FM_OTA_TOKEN
+        string "OTA upload token"
+        default ""
+        help
+            A POST to /ota has to carry this in its X-OTA-Token header before the
+            device accepts a new firmware. Leave it empty to leave the endpoint open,
+            which is only sensible on a network you trust: anyone who can reach the
+            device can then replace its firmware.
+
 endmenu

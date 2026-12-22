@@ -5,8 +5,9 @@
 Information/warning display for a wood stove, measuring exhaust temperature about
 6 inches above the flue outlet with a K-type thermocouple.
 
-The UI and all measurement logic run on the desktop now and move to an
-ESP32 + 2.8" 240x320 ILI9341 touch display later with a platform-layer swap only.
+The UI and all measurement logic are written once in `src/core/`, `src/gfx/` and `src/ui/`,
+run on the desktop for development, and compile unchanged for an ESP32-2432S028R with a
+2.8" 240x320 ILI9341 touch display.
 
 ## Build and run (macOS)
 
@@ -23,7 +24,7 @@ Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature
 a mouse click stands in for a tap on the panel (swap graph/gauge, light a dark screen,
 wake from idle, mute the alarm).
 
-## Build and flash (ESP32)
+## The device (ESP32)
 
 The device is an ESP32-2432S028R ("CYD"): a classic ESP32 with 4 MB of flash and a
 2.8" ILI9341 wired to the HSPI pins. The ESP-IDF project lives in `src/platform/esp32/`
@@ -31,8 +32,37 @@ and compiles the same `core/`, `gfx/` and `ui/` files as the desktop build:
 
 ```sh
 . ~/esp/esp-idf/export.sh                         # ESP-IDF v6.1, installed under ~/esp
+cd src/platform/esp32 && idf.py -B ../../build/esp32 build
+```
+
+### Updating it
+
+**Over the air is the way to update the device.** Only the very first flash needs the USB
+cable; after that it just has to be on the network and awake.
+
+```sh
+tools/ota.sh                    # build it, then push it to the device
+```
+
+That is the whole process. The script compiles the firmware, POSTs it to the device,
+waits for the device to reboot into it, and says so - about ten seconds end to end for a
+megabyte. Point it at another address with an argument or `FIREMONITOR_HOST`, skip the
+build with `--no-build` after building by hand, and set `FIREMONITOR_TOKEN` if
+`FM_OTA_TOKEN` is configured on the device.
+
+Two things can get in the way. If the panel is dark the device is dozing, and a dozing
+device drops its WiFi - tap the panel to wake it, then push again. And nothing is at risk
+if a push goes wrong: the old firmware stays in the other slot as a fallback, so the worst
+case is one reboot. The details, and what to do when it misbehaves, are in
+[Updating over the air](#updating-over-the-air).
+
+### First flash (once, on the cable)
+
+The partition table and the bootloader can only go on over USB, so the first flash is the
+one that needs the cable - and every one after it does not:
+
+```sh
 cd src/platform/esp32
-idf.py -B ../../build/esp32 build
 idf.py -B ../../build/esp32 -p /dev/ttyUSB0 flash monitor
 ```
 
@@ -109,13 +139,78 @@ Bring up is event driven and never blocks the render loop: the station retries t
 on its own, the MQTT client (the `espressif/mqtt` managed component, pinned in
 `dependencies.lock`) reconnects every 5 s, and the heartbeat reports the link: `20 fps,
 191 KB free heap, wifi -41 dBm, mqtt up`. WiFi plus the MQTT client take about 90 KB of
-heap and the binary grows to 958 KB, leaving 9% of the 1 MB factory partition. While the
+heap, the update endpoint and its task another 10 KB or so, and the binary grows to
+1015 KB into a 1984 KB app slot (see Updating over the air below). While the
 device dozes the link is down on purpose (light sleep powers the radio anyway), so the
 broker sees it go offline between polls and the far side shows the last retained value.
 
 To read it in Gladys: Settings -> Services -> MQTT pointed at the same broker
 (`mqtt://192.168.1.1:1883`, user `admin`), then the MQTT discovery page lists "Flue
 monitor" with its temperature feature.
+
+### Updating over the air
+
+This is the reference for [the two-line update above](#updating-it). `main/ota.c` serves
+one endpoint - `POST /ota` - that takes a whole firmware over the LAN, writes it into the
+app slot that is *not* running and reboots into it:
+
+```sh
+tools/ota.sh                     # build, then push to $FIREMONITOR_HOST or 192.168.1.183
+tools/ota.sh 192.168.1.50        # build, then push to that address
+tools/ota.sh --no-build          # push what is already built
+```
+
+The push is a plain `curl`, so any machine on the network will do:
+
+```sh
+curl -X POST --data-binary @src/build/esp32/firemonitor.bin http://192.168.1.183/ota
+```
+
+On the device it looks like this - about six seconds for a megabyte, then a reboot:
+
+```
+I (00:00:14.243) ota: uploading 1015232 bytes into ota_1
+I (00:00:20.723) ota: uploaded 1015232 bytes into ota_1, rebooting
+rst:0xc (SW_CPU_RESET),boot:0x17 (SPI_FAST_FLASH_BOOT)
+I (470) boot: Loaded app from partition at offset 0x200000
+I (00:00:33.174) ota: ota_1 kept: the previous slot stays as the fallback
+```
+
+What it comes down to:
+
+- **Two app slots, not one.** `partitions.csv` splits the 4 MB into NVS, the OTA data and
+  two 0x1F0000 slots, where the build used to have a single 1 MB factory partition. The
+  binary is 1015 KB, so either slot has half its space free.
+- **The old firmware is the fallback.** `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` boots a
+  freshly uploaded app as "pending verify"; the loop calls `ota_mark_valid()` at its
+  first heartbeat, ten seconds in, and if the device resets before that the bootloader
+  goes back to the previous slot. So a bad upload costs one reboot, not the device - this
+  was tested by accident, by opening the console and resetting the board inside the
+  ten seconds.
+- **A push is itself proof of life, and has to count as one.** IDF refuses to start an
+  update while the running app is still pending verify
+  (`ESP_ERR_OTA_ROLLBACK_INVALID_STATE`), which leaves a ten second window after every
+  update where the next push is thrown back - exactly where a second push lands. So the
+  handler calls `ota_mark_valid()` before `esp_ota_begin()`: a device that booted, joined
+  the network and is answering HTTP has confirmed itself, and marking it also makes it
+  the fallback the next boot rolls back to. Three pushes back to back is the test.
+- **`esp_ota_end()` validates the image.** A truncated or corrupt upload stops there and
+  the running firmware is never touched; a client that vanishes half way aborts and
+  leaves the slot exactly as it was.
+- **The token is optional but not pointless.** With `FM_OTA_TOKEN` set, the POST has to
+  carry it in an `X-OTA-Token` header or it is turned away with a 403. Leave it empty and
+  the endpoint is open to the whole network - which is also anyone who can reach the
+  device being able to replace its firmware. `tools/ota.sh` reads `FIREMONITOR_TOKEN`.
+- **A dozing device cannot be updated**, because the doze takes the radio down. Tap the
+  panel to wake it first, then push. An upload in flight holds the doze off
+  (`ota_busy()`), so a flue going cold mid-transfer cannot pull the link out from under
+  it, and the endpoint is brought back up on every resume rather than trusting the
+  listening socket to have survived the link going down.
+- **A cabled flash after an OTA can look like it did not take.** `idf.py flash` writes
+  ota_0, and it also writes `ota_data_initial.bin` at 0xd000, which puts the bootloader
+  back on ota_0. A hand-run esptool that skips that address writes the app while the OTA
+  data still points at the *other* slot, and the device keeps booting the old one: erase
+  0xd000, or use `idf.py flash`.
 
 ### Board reference
 
@@ -248,8 +343,8 @@ src/platform/ sensor.h, touch.h, power.h and audio.h (shared driver contracts) +
               desktop/ (raylib window, sweep sensor, mouse as the panel, no-op power
               and audio drivers, burn profiles, screenshot harness, selftest) and
               esp32/ (ESP-IDF project: MAX6675 sensor, XPT2046 touch, ILI9341 panel
-              driver, LEDC speaker driver, light sleep power driver and the device
-              render loop)
+              driver, LEDC speaker driver, light sleep power driver, the OTA endpoint
+              and the device render loop)
 ```
 
 ## Font
