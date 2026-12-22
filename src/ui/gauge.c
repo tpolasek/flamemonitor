@@ -21,11 +21,24 @@
  * show about twenty distinct steps between the two colours anyway. */
 #define GRADIENT_STEPS 30
 
-/* The needle never lies flat along the baseline: near the ends of the scale a strip
- * L_GAUGE_NEEDLE_W wide seen across a row is wide enough to stick out past the hub,
- * so it stops a little short of horizontal and the last stretch of the end sections
- * reads as the end of the scale. */
-#define NEEDLE_MAX_DEG 72.0f
+/* Half width of the needle at reach r: L_GAUGE_NEEDLE_W at the pivot, tapering to the
+ * tip and rounding off over the last stretch of it. Table driven by whole pixels of
+ * reach, because the row walk below asks for it at every pixel of every row the needle
+ * covers. */
+static float half_width[(int)L_GAUGE_NEEDLE_R + 1];
+static bool half_width_ready;
+
+static void half_width_init(void)
+{
+    if (half_width_ready) return;
+    for (int i = 0; i <= (int)L_GAUGE_NEEDLE_R; i++) {
+        float t = (float)i / L_GAUGE_NEEDLE_R;
+        float t2 = t * t, t4 = t2 * t2;
+        half_width[i] = (L_GAUGE_NEEDLE_W - (L_GAUGE_NEEDLE_W - L_GAUGE_NEEDLE_TIP_W) * t)
+                        * sqrtf(1.0f - t4 * t4);
+    }
+    half_width_ready = true;
+}
 
 /* Section s spans bound[s]..bound[s+1]; the first three bounds are the zone bounds. */
 static void section_bounds(float *bound)
@@ -98,24 +111,48 @@ static void wedge_span(gfx_t *g, int y, float x_lo, float x_hi, float c_inner, g
     if (x_hi > c_inner) hspan(g, y, maxf(x_lo, c_inner), x_hi, c);
 }
 
-/* The needle on one row: a run centred on its axis, wide at the pivot and tapering
- * to the tip. The width is divided by cos(angle) so the needle is as thick across
- * the dial as it is pointing straight up, and the last stretch narrows to a point
- * rather than ending in a flat. The edge is taken out of that width, not added to
- * it: black goes down at full width and the fill sits a pixel inside on each side,
- * so the needle keeps its size and the last stretch of the tip is all edge. */
-static void needle_row(gfx_t *g, int y, float dy, float tan_a, float cos_a, gfx_color fill)
+/* The needle's runs on one row, tested pixel by pixel against the axis rather than
+ * taken as one span. One span cannot work at the ends of the scale: a needle lying along
+ * the baseline puts its whole length on a single row, and both its taper and its tip live
+ * along that row. dx and dy are measured from the pivot, dy upwards, and the axis points
+ * sin_a across and cos_a up, so reach is dx * sin_a + dy * cos_a and the distance off the
+ * axis is dx * cos_a - dy * sin_a. */
+static void needle_runs(gfx_t *g, int y, float dy, float sin_a, float cos_a, float inset,
+                        gfx_color c)
 {
-    float r = dy / cos_a;
-    if (r > L_GAUGE_NEEDLE_R) return;
-    float t = r / L_GAUGE_NEEDLE_R;
-    float w = L_GAUGE_NEEDLE_W - (L_GAUGE_NEEDLE_W - L_GAUGE_NEEDLE_TIP_W) * t;
-    float t2 = t * t, t4 = t2 * t2, t8 = t4 * t4;
-    float x = dy * tan_a;
-    float half = w * sqrtf(1.0f - t8) / cos_a;
-    hspan(g, y, x - half, x + half, COL_GAUGE_NEEDLE_EDGE);
-    float inner = half - (float)L_GAUGE_NEEDLE_EDGE / cos_a;
-    if (inner > 0.0f) hspan(g, y, x - inner, x + inner, fill);
+    const int reach = (int)L_GAUGE_NEEDLE_R;
+    int run = 0;
+    bool in_run = false;
+    for (int dx = -reach - 1; dx <= reach + 1; dx++) {
+        float r = (float)dx * sin_a + dy * cos_a;
+        bool inside = false;
+        if (r >= 0.0f && r <= L_GAUGE_NEEDLE_R) {
+            float hw = half_width[(int)r] - inset;
+            float off = (float)dx * cos_a - dy * sin_a;
+            inside = (hw > 0.0f) && (off >= -hw) && (off <= hw);
+        }
+        if (inside) {
+            if (!in_run) {
+                run = dx;
+                in_run = true;
+            }
+        } else if (in_run) {
+            hspan(g, y, (float)run, (float)(dx - 1), c);
+            in_run = false;
+        }
+    }
+    if (in_run) hspan(g, y, (float)run, (float)(reach + 1), c);
+}
+
+/* The needle on one row, wide at the pivot and tapering to a point. The edge is taken
+ * out of that width, not added to it: black goes down at full width and the fill sits a
+ * pixel inside on each side, so the needle keeps its size and the last stretch of the
+ * tip is all edge. */
+static void needle_row(gfx_t *g, int y, float dy, float sin_a, float cos_a, gfx_color fill)
+{
+    half_width_init();
+    needle_runs(g, y, dy, sin_a, cos_a, 0.0f, COL_GAUGE_NEEDLE_EDGE);
+    needle_runs(g, y, dy, sin_a, cos_a, (float)L_GAUGE_NEEDLE_EDGE, fill);
 }
 
 void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
@@ -146,11 +183,10 @@ void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
                               ((float)k + 0.5f) / (float)GRADIENT_STEPS);
     }
 
-    float needle_deg = angle_for(st->temp_c, bound);
-    if (needle_deg < -NEEDLE_MAX_DEG) needle_deg = -NEEDLE_MAX_DEG;
-    if (needle_deg > NEEDLE_MAX_DEG) needle_deg = NEEDLE_MAX_DEG;
-    float needle_rad = needle_deg * DEG_TO_RAD;
-    float needle_tan = tanf(needle_rad), needle_cos = cosf(needle_rad);
+    /* the full sweep: flat along the baseline at GRAPH_MIN_C and GRAPH_MAX_C, with no
+     * clamp at either end */
+    float needle_rad = angle_for(st->temp_c, bound) * DEG_TO_RAD;
+    float needle_sin = sinf(needle_rad), needle_cos = cosf(needle_rad);
     /* in overfire the needle dims on the same half period as the number */
     gfx_color needle_fill = COL_GAUGE_NEEDLE;
     if (st->zone == ZONE_OVERFIRE && ((now_ms / FLASH_PERIOD_MS) & 1u) != 0u) {
@@ -197,10 +233,25 @@ void gauge_draw(gfx_t *g, const app_state_t *st, uint32_t now_ms)
         /* the needle is drawn over the white hub and disappears under the slate one */
         float c_hub = chord(L_GAUGE_HUB_R, dy);
         if (c_hub > 0.0f) hspan(g, y, -c_hub, c_hub, COL_FG);
-        if (st->temp_valid) needle_row(g, y, dy, needle_tan, needle_cos, needle_fill);
+        if (st->temp_valid) needle_row(g, y, dy, needle_sin, needle_cos, needle_fill);
         float c_in = chord(L_GAUGE_HUB_IN_R, dy);
         if (c_in > 0.0f) hspan(g, y, -c_in, c_in, COL_GAUGE_FRAME);
         float c_dot = chord(L_GAUGE_HUB_DOT_R, dy);
         if (c_dot > 0.0f) hspan(g, y, -c_dot, c_dot, COL_FG);
+    }
+
+    /* The needle is the one part that crosses the baseline. Everything else about the
+     * pivot is a half disc cut off at the bottom, but a needle lying flat at 0C or
+     * GRAPH_MAX_C is as thick below its axis as above it, and clipping it there leaves it
+     * looking like a scratch rather than like the same needle that points up the dial.
+     * L_GAUGE_CY sits L_GRAPH_H - (L_GAUGE_CY - L_GRAPH_Y) above the bottom of the graph
+     * slot, which is room for exactly its thickness. */
+    int b0 = (g->band_y > L_GAUGE_CY + 1) ? g->band_y : L_GAUGE_CY + 1;
+    int b1 = g->band_y + g->band_h;
+    int below = L_GAUGE_CY + 1 + (int)L_GAUGE_NEEDLE_W;
+    if (b1 > below) b1 = below;
+    if (!st->temp_valid) return;
+    for (int y = b0; y < b1; y++) {
+        needle_row(g, y, (float)(L_GAUGE_CY - y), needle_sin, needle_cos, needle_fill);
     }
 }
