@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "core/alarm.h"
+#include "core/blank.h"
 #include "core/engine.h"
 #include "core/history.h"
 #include "core/idle.h"
@@ -279,6 +280,137 @@ static void test_idle_touch(void)
                                               idle_update(&id, true, 300.0f, 11u) == IDLE_RUN);
 }
 
+/* A cell only shows once its own on window has passed: every cell opens lit, so a
+ * single call cannot tell "lit" from "cycling". Leaves the clock clear of the cell's
+ * dark phase either way, so the next one starts from a known point. */
+static bool cell_cycles(blank_state_t *bs, app_state_t *st, zone_t z, float rate,
+                        uint32_t *t)
+{
+    st->zone = z;
+    st->rate_fast_cpm = rate;
+    blank_update(bs, st, *t);
+    *t += BLANK_ON_MS;
+    bool still_lit = blank_update(bs, st, *t);
+    *t += BLANK_OFF_MS;
+    return !still_lit;
+}
+
+/* Parks the panel in its dark phase on a coasting burn, and hands back a clock one
+ * frame into it: the state every "it must still light up for this" case starts from. */
+static uint32_t park_dark(blank_state_t *bs, app_state_t *st, uint32_t t)
+{
+    memset(st, 0, sizeof *st);
+    st->temp_valid = true;
+    st->rate_fast_valid = true;
+    st->rate_fast_cpm = -4.0f;
+    st->zone = ZONE_OPTIMAL;
+    blank_init(bs);
+    blank_update(bs, st, t);
+    blank_update(bs, st, t + BLANK_ON_MS);
+    return t + BLANK_ON_MS + 1u;
+}
+
+/* The panel runs on a duty cycle in exactly one state: the optimal zone and falling.
+ * Everywhere else it stays lit, and every cycle opens lit, so a state that flaps can
+ * keep the panel on but can never blink it off. */
+static void test_blank(void)
+{
+    blank_state_t bs;
+    app_state_t st;
+    memset(&st, 0, sizeof st);
+    blank_init(&bs);
+
+    /* nothing read yet: the filter and the rate windows are still warming up */
+    check("a state with nothing to read is lit", blank_update(&bs, &st, 0u));
+
+    /* the whole table, every cell: only the optimal zone falling cycles */
+    st.temp_valid = true;
+    st.rate_fast_valid = true;
+    static const float RATES[3] = {-4.0f, 0.0f, 4.0f};
+    static const char *const TRENDS[3] = {"falling", "flat", "rising"};
+    uint32_t t = 1000u;
+    for (int z = 0; z < ZONE_COUNT; z++) {
+        for (int r = 0; r < 3; r++) {
+            bool cycles = cell_cycles(&bs, &st, (zone_t)z, RATES[r], &t);
+            bool want = ((zone_t)z == ZONE_OPTIMAL && r == 0);
+            char name[64];
+            snprintf(name, sizeof name, "%s %s stays %s", zone_name((zone_t)z), TRENDS[r],
+                     want ? "cycling" : "lit");
+            check(name, cycles == want);
+        }
+    }
+    /* the edges of the flat band count as flat, the way the dashboard counts them */
+    check("the flat band's edges are flat",
+          !cell_cycles(&bs, &st, ZONE_OPTIMAL, RATE_FLAT_CPM, &t) &&
+              !cell_cycles(&bs, &st, ZONE_OPTIMAL, -RATE_FLAT_CPM, &t));
+
+    /* the cycle itself: lit first, so entering the state never blinks the panel off,
+     * then dark until the next look */
+    st.rate_fast_cpm = -4.0f;
+    t = 100000u;
+    check("falling opens lit", blank_update(&bs, &st, t));
+    check("lit for the whole on window", blank_update(&bs, &st, t + BLANK_ON_MS - 1u));
+    check("then dark", !blank_update(&bs, &st, t + BLANK_ON_MS));
+    check("dark until the off window runs out",
+          !blank_update(&bs, &st, t + BLANK_ON_MS + BLANK_OFF_MS - 1u));
+    check("then lit again", blank_update(&bs, &st, t + BLANK_ON_MS + BLANK_OFF_MS));
+    check("and dark again after another on window",
+          !blank_update(&bs, &st, t + 2u * BLANK_ON_MS + BLANK_OFF_MS));
+
+    /* a tap while dark buys a look, and only for BLANK_PEEK_MS. It restarts the cycle
+     * too, so the dark that follows runs a whole off window from where the cycle went
+     * dark rather than to wherever the old phase had got to - with the defaults that
+     * is 550 s, the look having eaten the first 50 s of it */
+    uint32_t tap = 1000000u;
+    check("a tap on a dark panel reports it", blank_touch(&bs, tap));
+    check("the panel comes back on", blank_update(&bs, &st, tap + 1u));
+    check("the look outlasts the cycle's own on window",
+          blank_update(&bs, &st, tap + BLANK_ON_MS) &&
+              blank_update(&bs, &st, tap + BLANK_PEEK_MS - 1u));
+    check("and exactly the look, not a frame more",
+          !blank_update(&bs, &st, tap + BLANK_PEEK_MS));
+    check("then dark for a whole off window",
+          !blank_update(&bs, &st, tap + BLANK_ON_MS + BLANK_OFF_MS - 1u) &&
+              blank_update(&bs, &st, tap + BLANK_ON_MS + BLANK_OFF_MS));
+
+    /* a tap while the panel is already lit is not a wake, but it arms the same look:
+     * otherwise a tap that swaps the view would be cut off mid read */
+    blank_init(&bs);
+    check("a lit panel has nothing to wake",
+          !blank_touch(&bs, 10u) && blank_update(&bs, &st, 10u));
+    check("and the look outlasts the cycle's own on window",
+          blank_update(&bs, &st, 10u + BLANK_ON_MS) &&
+              blank_update(&bs, &st, 10u + BLANK_PEEK_MS - 1u) &&
+              !blank_update(&bs, &st, 10u + BLANK_PEEK_MS));
+
+    /* leaving the state lights the panel at once, and coming back starts a fresh
+     * cycle rather than resuming the old one */
+    st.rate_fast_cpm = 0.0f;
+    check("leaving the cycle lights the panel at once", blank_update(&bs, &st, 70000u));
+    st.rate_fast_cpm = -4.0f;
+    check("coming back opens lit again", blank_update(&bs, &st, 80000u));
+    check("with a whole on window to show for it",
+          blank_update(&bs, &st, 80000u + BLANK_ON_MS - 1u));
+    check("then the dark runs a whole off window",
+          !blank_update(&bs, &st, 80000u + BLANK_ON_MS) &&
+              !blank_update(&bs, &st, 80000u + BLANK_ON_MS + BLANK_OFF_MS - 1u) &&
+              blank_update(&bs, &st, 80000u + BLANK_ON_MS + BLANK_OFF_MS));
+
+    /* the states the policy cannot read, each arriving while the panel is dark: with
+     * no temperature or no rate there is no zone or trend to look up, and blanking on
+     * a guess would hide the very fault the device is still trying to report */
+    uint32_t at = park_dark(&bs, &st, 400000u);
+    check("the panel is dark to begin with", !blank_update(&bs, &st, at));
+    st.temp_valid = false;
+    check("losing the temperature lights a dark panel", blank_update(&bs, &st, at + 50u));
+    at = park_dark(&bs, &st, 500000u);
+    st.rate_fast_valid = false;
+    check("losing the rate lights a dark panel", blank_update(&bs, &st, at));
+    at = park_dark(&bs, &st, 600000u);
+    st.sensor_fault = true;
+    check("a fault lights a dark panel", blank_update(&bs, &st, at));
+}
+
 static void test_tap(void)
 {
     tap_state_t t;
@@ -391,6 +523,8 @@ int selftest_run(void)
     test_idle_touch();
     printf("touch\n");
     test_tap();
+    printf("screen blanking\n");
+    test_blank();
     printf("alarm\n");
     test_alarm();
     printf("engine\n");

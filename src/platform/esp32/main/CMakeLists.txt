@@ -19,6 +19,7 @@ idf_component_register(
         "../../../core/idle.c"
         "../../../core/tap.c"
         "../../../core/alarm.c"
+        "../../../core/blank.c"
         "../../../gfx/gfx.c"
         "../../../gfx/font.c"
         "../../../ui/dashboard.c"

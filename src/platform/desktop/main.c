@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "core/alarm.h"
+#include "core/blank.h"
 #include "core/engine.h"
 #include "core/idle.h"
 #include "core/tap.h"
@@ -35,9 +36,11 @@ static void usage(void)
            "      --sweep (use the live sweep instead of a profile)\n"
            "      --at <seconds> --scale 1|2 --grid --flash 0|1\n"
            "      --set temp=310 rate=-4.5 rate15=-20 dwell_s=360 reload=12.5 fault=0\n"
-           "           view=gauge (the lower panel a tap switches to)\n\n"
+           "           view=gauge (the lower panel a tap switches to)\n"
+           "      --asleep (the dozing device's blank screen)\n\n"
            "live keys: ESC quit, SPACE hold the sweep, UP/DOWN nudge the temperature,\n"
-           "           click = tap the panel (swap graph/gauge, wake from idle, mute the alarm)\n");
+           "           click = tap the panel (swap graph/gauge, light the screen, wake from\n"
+           "           idle, mute the alarm)\n");
 }
 
 /* The demo burn starts at DEMO_CLOCK_START_S and runs on the virtual clock, so the
@@ -109,11 +112,13 @@ static int run_live(void)
     idle_state_t idle;
     tap_state_t tap;
     alarm_state_t alarm;
+    blank_state_t blank;
     idle_init(&idle);
     tap_init(&tap);
     alarm_init(&alarm);
+    blank_init(&blank);
     idle_action_t idle_last = IDLE_RUN;
-    bool asleep = false, amp_on = false;
+    bool asleep = false, amp_on = false, panel_lit = true;
     unsigned sounding_hz = 0;
     sensor_reading_t raw = {false, false, 0.0f};
 
@@ -129,12 +134,16 @@ static int run_live(void)
         if (IsKeyPressed(KEY_UP)) sweep_nudge(5.0f);
         if (IsKeyPressed(KEY_DOWN)) sweep_nudge(-5.0f);
 
-        /* a tap wakes a dozing device and leaves the view as it was; otherwise it
-         * swaps the hour graph for the gauge */
+        /* a tap wakes a dozing device and leaves the view as it was, and so does a tap
+         * that lights a dark panel; otherwise it swaps the hour graph for the gauge */
         touch_point_t point;
         if (tap_update(&tap, touch->read(&point), wall_ms)) {
+            bool lit_it = blank_touch(&blank, wall_ms);
             if (idle_touch(&idle, sim_ms / 1000u) == IDLE_WAKE) {
                 fprintf(stderr, "power: tapped, resuming\n");
+            } else if (lit_it) {
+                fprintf(stderr, "screen: tapped on for %us\n",
+                        (unsigned)(BLANK_PEEK_MS / 1000u));
             } else {
                 st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
             }
@@ -178,17 +187,26 @@ static int run_live(void)
             idle_last = act;
         }
 
-        /* the panel is blanked for the whole doze, not just at the transition, so the
-         * display follows the action rather than the log */
         if (act == IDLE_SLEEP && !asleep) {
-            power->display_off();
             asleep = true;
         } else if (asleep && act != IDLE_SLEEP) {
-            power->display_on();
             /* the engine would otherwise blend samples taken minutes apart into
              * windows measured in seconds: it starts over, as it does at boot */
             engine_init(&engine);
+            blank_init(&blank);
             asleep = false;
+        }
+
+        /* One flag drives the panel: a doze blanks it for its whole length, and while
+         * the device runs core/blank.c decides, and it only ever blanks a burn with
+         * nothing to watch. On the wall clock like the alarm - at SWEEP_TIME_SCALE the
+         * virtual clock would run a ten minute dark phase past in twelve seconds */
+        bool lit = !asleep && blank_update(&blank, &st, wall_ms);
+        if (lit != panel_lit) {
+            if (lit) power->display_on();
+            else power->display_off();
+            fprintf(stderr, "screen: %s\n", lit ? "on" : "off");
+            panel_lit = lit;
         }
 
         /* the pattern runs on the wall clock like the overfire blink does: at
@@ -211,8 +229,10 @@ static int run_live(void)
         }
 
         if (asleep) {
-            shot_render_asleep(framebuffer, &st);
+            shot_render_dark(framebuffer, &st, "ASLEEP");
             doze(touch, power);
+        } else if (!panel_lit) {
+            shot_render_dark(framebuffer, &st, "SCREEN OFF");
         } else {
             shot_render_frame(framebuffer, &st, wall_ms, demo_clock_s(sim_ms), false, NULL);
         }
@@ -291,7 +311,7 @@ int main(int argc, char **argv)
         else if (strcmp(a, "--set") == 0) opts.set = next_arg(argc, argv, &i, a);
         else if (strcmp(a, "--flash") == 0) opts.flash_phase = atoi(next_arg(argc, argv, &i, a));
         else if (strcmp(a, "--grid") == 0) opts.grid = true;
-        else if (strcmp(a, "--asleep") == 0) opts.asleep = true;
+        else if (strcmp(a, "--asleep") == 0) opts.dark = "ASLEEP";
         else if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0) {
             usage();
             return 0;

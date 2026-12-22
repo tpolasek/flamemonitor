@@ -187,17 +187,17 @@ void shot_render_frame(uint16_t *fb, const app_state_t *st, uint32_t draw_ms,
     if (clipped) *clipped = g.clipped;
 }
 
-/* What the preview shows while the device would be blanked. On the hardware the
- * backlight is off and this is literally nothing, but an all black window looks
- * exactly like a hung app, so it says so and shows the reading it is still taking. */
-void shot_render_asleep(uint16_t *fb, const app_state_t *st)
+/* What the preview shows while the device would be showing nothing. On the hardware
+ * the backlight is off and this is literally nothing, but an all black window looks
+ * exactly like a hung app, so it says why and shows the reading it is still taking. */
+void shot_render_dark(uint16_t *fb, const app_state_t *st, const char *why)
 {
     static uint16_t band[SCREEN_W * FB_BAND_H];
     char line[32];
     if (st->temp_valid) {
-        snprintf(line, sizeof line, "ASLEEP   %d" DEG "C", (int)(st->temp_c + 0.5f));
+        snprintf(line, sizeof line, "%s   %d" DEG "C", why, (int)(st->temp_c + 0.5f));
     } else {
-        snprintf(line, sizeof line, "ASLEEP");
+        snprintf(line, sizeof line, "%s", why);
     }
 
     gfx_t g;
@@ -218,7 +218,7 @@ int shot_render(const shot_opts_t *opts, int *clipped)
     uint32_t draw_ms, clock_s;
 
     shot_build_state(opts, &st, &draw_ms, &clock_s);
-    if (opts->asleep) shot_render_asleep(framebuffer, &st);
+    if (opts->dark) shot_render_dark(framebuffer, &st, opts->dark);
     else shot_render_frame(framebuffer, &st, draw_ms, clock_s, opts->grid, clipped);
 
     if (!export_png(opts->out, framebuffer, (opts->scale == 2) ? 2 : 1)) {
@@ -234,43 +234,45 @@ typedef struct {
     unsigned at_s;
     const char *set;
     int flash;
-    bool asleep;
+    const char *dark;
 } shot_case_t;
 
 static const shot_case_t CASES[] = {
-    {"startup_30", "startup", 30, NULL, -1, false},
-    {"startup_90", "startup", 90, NULL, -1, false},
-    {"cold", "burn", 60, NULL, -1, false},
-    {"rising", "burn", 420, NULL, -1, false},
-    {"optimal", "burn", 900, NULL, -1, false},
-    {"falling", "burn", 1800, NULL, -1, false},
-    {"cooldown", "cooldown", 1800, NULL, -1, false},
-    {"toohot", "toohot", 600, NULL, -1, false},
-    {"overfire_a", "overfire", 420, NULL, 0, false},
-    {"overfire_b", "overfire", 420, NULL, 1, false},
-    {"fault", "fault", 1200, NULL, -1, false},
-    {"boundary_205", "burn", 900, "temp=205.0 rate=-2.0 dwell_s=60", -1, false},
-    {"boundary_370", "burn", 900, "temp=370.0 rate=+2.0 dwell_s=60", -1, false},
-    {"boundary_470", "overfire", 420, "temp=470.0 rate=+2.0 dwell_s=60", 0, false},
+    {"startup_30", "startup", 30, NULL, -1, NULL},
+    {"startup_90", "startup", 90, NULL, -1, NULL},
+    {"cold", "burn", 60, NULL, -1, NULL},
+    {"rising", "burn", 420, NULL, -1, NULL},
+    {"optimal", "burn", 900, NULL, -1, NULL},
+    {"falling", "burn", 1800, NULL, -1, NULL},
+    {"cooldown", "cooldown", 1800, NULL, -1, NULL},
+    {"toohot", "toohot", 600, NULL, -1, NULL},
+    {"overfire_a", "overfire", 420, NULL, 0, NULL},
+    {"overfire_b", "overfire", 420, NULL, 1, NULL},
+    {"fault", "fault", 1200, NULL, -1, NULL},
+    {"boundary_205", "burn", 900, "temp=205.0 rate=-2.0 dwell_s=60", -1, NULL},
+    {"boundary_370", "burn", 900, "temp=370.0 rate=+2.0 dwell_s=60", -1, NULL},
+    {"boundary_470", "overfire", 420, "temp=470.0 rate=+2.0 dwell_s=60", 0, NULL},
     {"fmt_wide", "overfire", 420,
-     "temp=600 rate=+600.0 rate15=-999.0 dwell_s=11100 reload=185.5", 0, false},
-    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate15=+0.0 dwell_s=45", -1, false},
+     "temp=600 rate=+600.0 rate15=-999.0 dwell_s=11100 reload=185.5", 0, NULL},
+    {"fmt_narrow", "startup", 30, "temp=20 rate=-0.1 rate15=+0.0 dwell_s=45", -1, NULL},
     /* the gauge, once a tap has switched to it: the needle in each zone, both
      * overfire blink phases, no needle on a fault, and the clamped ends of the scale */
-    {"gauge_cold", "burn", 60, "temp=150 view=gauge", -1, false},
-    {"gauge_optimal", "burn", 900, "temp=300 view=gauge", -1, false},
-    {"gauge_toohot", "toohot", 600, "temp=420 view=gauge", -1, false},
-    {"gauge_overfire_a", "overfire", 420, "temp=520 view=gauge", 0, false},
-    {"gauge_overfire_b", "overfire", 420, "temp=520 view=gauge", 1, false},
-    {"gauge_fault", "fault", 1200, "view=gauge", -1, false},
-    {"gauge_min", "burn", 60, "temp=0 view=gauge", -1, false},
-    {"gauge_max", "overfire", 420, "temp=600 view=gauge", 0, false},
-    {"asleep", "burn", 900, "temp=33", -1, true},
-    {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1, false},
-    {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1, false},
-    {"sweep_600", "sweep", 600, NULL, -1, false},
-    {"sweep_3000", "sweep", 3000, NULL, -1, false},
-    {"sweep_4800", "sweep", 4800, NULL, -1, false},
+    {"gauge_cold", "burn", 60, "temp=150 view=gauge", -1, NULL},
+    {"gauge_optimal", "burn", 900, "temp=300 view=gauge", -1, NULL},
+    {"gauge_toohot", "toohot", 600, "temp=420 view=gauge", -1, NULL},
+    {"gauge_overfire_a", "overfire", 420, "temp=520 view=gauge", 0, NULL},
+    {"gauge_overfire_b", "overfire", 420, "temp=520 view=gauge", 1, NULL},
+    {"gauge_fault", "fault", 1200, "view=gauge", -1, NULL},
+    {"gauge_min", "burn", 60, "temp=0 view=gauge", -1, NULL},
+    {"gauge_max", "overfire", 420, "temp=600 view=gauge", 0, NULL},
+    {"asleep", "burn", 900, "temp=33", -1, "ASLEEP"},
+    /* the blank policy's dark phase: the device is awake and still taking this */
+    {"screen_off", "burn", 1800, "temp=300 rate=-4.0", -1, "SCREEN OFF"},
+    {"clock_midnight", "burn", 900, "temp=300 clock_s=0", -1, NULL},
+    {"clock_noon", "burn", 900, "temp=300 clock_s=43200", -1, NULL},
+    {"sweep_600", "sweep", 600, NULL, -1, NULL},
+    {"sweep_3000", "sweep", 3000, NULL, -1, NULL},
+    {"sweep_4800", "sweep", 4800, NULL, -1, NULL},
 };
 
 #define CASE_COUNT ((int)(sizeof CASES / sizeof CASES[0]))
@@ -295,7 +297,7 @@ int shot_render_all(const char *outdir)
             o.scale = scale;
             o.grid = false;
             o.flash_phase = CASES[i].flash;
-            o.asleep = CASES[i].asleep;
+            o.dark = CASES[i].dark;
             o.set = CASES[i].set;
             if (shot_render(&o, &clipped) != 0) return -1;
             total += clipped;

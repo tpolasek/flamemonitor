@@ -28,6 +28,7 @@ add_executable(firemonitor
   src/core/idle.c
   src/core/tap.c
   src/core/alarm.c
+  src/core/blank.c
   src/gfx/gfx.c
   src/gfx/font.c
   src/ui/dashboard.c

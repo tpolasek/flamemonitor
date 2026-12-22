@@ -20,8 +20,8 @@ cmake -S . -B build && cmake --build build
 ```
 
 Live keys: `ESC` quit, `SPACE` hold the sweep, `UP`/`DOWN` nudge the temperature,
-a mouse click stands in for a tap on the panel (swap graph/gauge, wake from idle, mute
-the alarm).
+a mouse click stands in for a tap on the panel (swap graph/gauge, light a dark screen,
+wake from idle, mute the alarm).
 
 ## Build and flash (ESP32)
 
@@ -239,8 +239,8 @@ screen geometry is in `src/ui/layout.h`.
 
 ```
 src/core/     measurement logic, pure C, no I/O: median filter, rate regression,
-              history ring, zone/dwell/reload, idle watchdog, tap detection, alarm
-              policy, engine that publishes app_state_t
+              history ring, zone/dwell/reload, idle watchdog, tap detection, screen
+              blanking policy, alarm policy, engine that publishes app_state_t
 src/gfx/      software renderer into an RGB565 framebuffer + the embedded font
 src/ui/       dashboard layout and drawing, consumes app_state_t only, plus the
               procedural flame and edge fire in flame.c and the half gauge in gauge.c
@@ -339,12 +339,15 @@ the display goes dark.
 
 The policy is pure C and fully covered by `--selftest`. The actual sleeping lives
 behind `platform/power.h`, mirroring `sensor_driver_t`: the desktop driver is a no-op
-that reports it cannot sleep, so the live window only logs the transitions -
+that reports it cannot sleep, so the live window only logs the transitions, the doze's
+and the panel's -
 
 ```
 power: flue cold for the threshold, dozing
+screen: off
 power: tapped, resuming
 power: running
+screen: on
 ```
 
 - and the ESP32 build (`main/power.c`) supplies the real one: `sleep_for()` on light
@@ -401,6 +404,96 @@ down with `DOWN`): the virtual clock keeps running while the sweep is paused, so
 simulated cold minutes pass in about 12 real seconds; a click on the window wakes it.
 The transitions are logged to stderr, which is unbuffered; logging them to stdout
 instead means nothing appears when output is redirected or the process is killed.
+
+## Screen blanking
+
+The idle watchdog is about a fire that has gone out. This is the other case: the fire is
+fine, the device is fine, and the panel is still lit in the corner of the room for no
+reason. `core/blank.c` runs the panel on a duty cycle while **everything else carries on
+exactly as before** - the sensor is still sampled at `SAMPLE_HZ`, the median is still
+published, the graph still fills, and an overfire still alarms. Nothing sleeps. Only the
+backlight and the panel's own drive go out.
+
+| State | Panel |
+|---|---|
+| Optimal, and falling on the 5 min rate | Dark for 10 min, then lit for 10 s, repeating |
+| Optimal, rising or flat | Lit |
+| Cold - bringing the fire up, or dying down | Lit |
+| Too hot, either way | Lit |
+| Overfire | Lit |
+| A sensor fault, or a filter still warming up | Lit |
+
+That is one table in `core/blank.c` - a row per zone, a column per 5 min trend, each cell
+a duty cycle - so giving another state its own cycle is a change to that one cell:
+
+```c
+static const blank_duty_t POLICY[ZONE_COUNT][3] = {
+    /*                falling  flat     rising */
+    [ZONE_COLD]     = {LIT,     LIT,     LIT},
+    [ZONE_OPTIMAL]  = {CYCLE,   LIT,     LIT},
+    [ZONE_TOO_HOT]  = {LIT,     LIT,     LIT},
+    [ZONE_OVERFIRE] = {LIT,     LIT,     LIT},
+};
+```
+
+`LIT` is `{0, 0}` - never blank - and `CYCLE` is `{BLANK_OFF_MS, BLANK_ON_MS}`. A new
+`CYCLE` for "optimal and rising" is a new cell with its own two numbers, and nothing
+else in the tree changes. The three timings live in `src/config.h` next to the zones:
+
+```c
+#define BLANK_OFF_MS 600000u /* dark for this long between looks */
+#define BLANK_ON_MS 10000u   /* then lit for this long, and repeat */
+#define BLANK_PEEK_MS 60000u /* a tap lights the panel for this long, whatever else */
+```
+
+Three properties the policy has that are worth keeping if you touch it:
+
+- **Every cycle opens lit.** Entering a dimmable state runs its lit phase first, so a
+  burn whose 5 min rate flaps around flat can keep the panel on but can never blink it
+  off. Leaving the state lights the panel at once, and coming back starts a fresh cycle
+  rather than resuming the old one.
+- **A state the policy cannot read stays lit.** No temperature, no rate yet, or a fault,
+  means there is no zone or trend to look up, and blanking on a guess would hide the
+  very reading - or the fault - the device is still taking.
+- **The dark phase still watches the fire.** The 10 s look is only the display; if the
+  burn leaves optimal while the panel is dark, the policy changes and the panel lights
+  at once. Overfire lights it immediately, and it alarms as usual either way.
+
+**A tap on a dark panel lights it for `BLANK_PEEK_MS` (60 s)** and does nothing else: the
+view stays as it was, exactly as it does for the tap that ends an idle doze, so the tap
+that wakes the screen does not also switch it. A tap while the panel is already lit
+swaps the graph for the gauge as usual *and* arms the same 60 s, so a tap that arrives
+near the end of a 10 s look is not cut off mid read. The tap restarts the cycle as well,
+so the dark that follows the look is the same span every time rather than whatever
+happened to be left of the old phase: `BLANK_OFF_MS` less the part of the look that
+outlasted the lit window, which is 550 s with the defaults.
+
+On the device the panel is genuinely off, not showing black: `display_off()` is
+`ili9341_sleep(true)`, which drops the backlight pin (IO21) and sends `SLPIN`, so the
+controller shuts its own drive down. That is the same call the idle doze makes, and
+`display_on()` pays the same price - `SLPOUT`'s 120 ms before frame data is accepted,
+and GRAM is gone, so the loop repaints a full frame before it relights the backlight.
+Once per 610 s that is nothing. The log marks both ends:
+
+```
+I (01:12:03.401) firemonitor: screen off
+I (01:12:13.401) firemonitor: 0 fps, 189 KB free heap, wifi -44 dBm, mqtt up, screen off
+I (01:22:03.519) firemonitor: screen on
+```
+
+The heartbeat reads `0 fps` for as long as the panel is dark because the loop has
+nothing to push; the device is still sampling, still publishing, and still ready to
+alarm.
+
+The policy is pure C and covered by `--selftest`: the whole table, the cycle's phases at
+both edges, the tap's look and its expiry, and every state that has to stay lit. In the
+live window it runs on the wall clock like the alarm does - at `SWEEP_TIME_SCALE` the
+virtual clock would run a ten minute dark phase past in twelve seconds and the preview
+would strobe. What that means in practice: the sweep crosses the optimal band falling in
+about 17 s of real time, so the panel goes dark for the last 7 s of that descent, every
+two minutes. The transitions are logged to stderr (`screen: off`), and a click buys the
+60 s look. `screen_off_2x.png` is the stand-in screen in the shot matrix, next to
+`asleep_2x.png`.
 
 ## Alarm
 
@@ -485,7 +578,8 @@ deterministic, no window manager, no screen-recording permission.
 exact 205/370/470 thresholds, startup with a partial graph, sensor fault, the widest
 and narrowest strings in every field, both 12-hour clock boundaries, three points
 along the live sweep, and the gauge with its needle in every zone, in both blink
-phases, hidden on a fault and clamped at both ends of the scale) at both
+phases, hidden on a fault and clamped at both ends of the scale, the two blank screens
+- the idle doze and the blank policy's dark phase) at both
 1x and 2x, and fails if the dashboard drew any pixel off screen. That clip counter is
 the automated layout check; the PNGs are for eyeballing.
 

@@ -52,6 +52,17 @@
                                  * panel between them, so a tap does not wait for
                                  * the next temperature poll */
 
+/* ---------------- screen blanking ----------------
+ * The device keeps running normally - sampling, publishing, alarming - but the panel
+ * does not always have to be lit. A coasting burn in the optimal zone is the one state
+ * with nothing to watch, so there the panel runs on a duty cycle: dark for
+ * BLANK_OFF_MS, then lit for BLANK_ON_MS to show the temperature it has been taking
+ * the whole time. Every other state keeps it lit, and so does a tap, which buys a
+ * longer look. Which state gets which duty cycle is the table in core/blank.c. */
+#define BLANK_OFF_MS 600000u /* dark for this long between looks */
+#define BLANK_ON_MS 10000u   /* then lit for this long, and repeat */
+#define BLANK_PEEK_MS 60000u /* a tap lights the panel for this long, whatever else */
+
 /* ---------------- touch ----------------
  * A press counts as one tap. A resistive panel chatters as the pressure varies
  * across a single touch, so a new press within TAP_REPEAT_MS of the last tap is

@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "core/alarm.h"
+#include "core/blank.h"
 #include "core/engine.h"
 #include "core/idle.h"
 #include "core/tap.h"
@@ -71,6 +72,7 @@ void app_main(void)
     idle_state_t idle;
     tap_state_t tap;
     alarm_state_t alarm;
+    blank_state_t blank;
 
     ESP_LOGI(TAG, "%dx%d in %d row bands, idle after %us cold", SCREEN_W, SCREEN_H,
              FB_BAND_H, (unsigned)IDLE_AFTER_S);
@@ -90,6 +92,7 @@ void app_main(void)
     idle_init(&idle);
     tap_init(&tap);
     alarm_init(&alarm);
+    blank_init(&blank);
     gfx_init(&g, band, SCREEN_W, FB_BAND_H);
 
     const int64_t t0_us = esp_timer_get_time();
@@ -100,19 +103,24 @@ void app_main(void)
     float last_sent = 0.0f;
     unsigned frames = 0;
     bool backlit = false, layout_reported = false, was_online = false, have_sent = false;
-    bool asleep = false, amp_on = false;
+    bool asleep = false, amp_on = false, panel_lit = true;
     unsigned sounding_hz = 0;
     sensor_reading_t raw = {false, false, 0.0f};
 
     for (;;) {
         uint32_t now_ms = (uint32_t)((esp_timer_get_time() - t0_us) / 1000);
 
-        /* a tap wakes a dozing device and leaves the view as it was; otherwise it
-         * swaps the hour graph for the gauge. Either way it silences a sounding alarm */
+        /* a tap wakes a dozing device and leaves the view as it was, and so does a tap
+         * that lights a dark panel; otherwise it swaps the hour graph for the gauge.
+         * Either way it silences a sounding alarm */
         touch_point_t point;
         if (tap_update(&tap, touch->read(&point), now_ms)) {
+            bool lit_it = blank_touch(&blank, now_ms);
             if (idle_touch(&idle, now_ms / 1000u) == IDLE_WAKE) {
                 ESP_LOGI(TAG, "tap at (%d, %d), resuming", point.x, point.y);
+            } else if (lit_it) {
+                ESP_LOGI(TAG, "tap at (%d, %d), screen on for %us", point.x, point.y,
+                         (unsigned)(BLANK_PEEK_MS / 1000u));
             } else {
                 st.view = (st.view == VIEW_GAUGE) ? VIEW_HISTORY : VIEW_GAUGE;
                 ESP_LOGI(TAG, "tap at (%d, %d), %s", point.x, point.y,
@@ -150,23 +158,37 @@ void app_main(void)
         idle_action_t act = idle_update(&idle, raw.valid && !raw.fault, raw.celsius,
                                         now_ms / 1000u);
 
-        /* the panel is blanked and the link dropped for the whole doze, not just at
-         * the transition, so they follow the action rather than the log */
+        /* the link is dropped for the whole doze, not just at the transition, so it
+         * follows the action rather than the log */
         if (act == IDLE_SLEEP && !asleep) {
-            power->display_off();
             net_suspend();
             asleep = true;
             ESP_LOGI(TAG, "flue cold for %us, dozing: poll every %us", (unsigned)IDLE_AFTER_S,
                      (unsigned)IDLE_POLL_S);
         } else if (asleep && act != IDLE_SLEEP) {
-            power->display_on();
             net_resume();
             /* the engine would otherwise blend samples taken a minute apart into
-             * windows measured in seconds: it starts over, as it does at boot */
+             * windows measured in seconds: it starts over, as it does at boot, and so
+             * does the blank policy, which has a whole new burn to look at */
             engine_init(&engine);
-            backlit = false; /* relight only once a whole frame is back on the panel */
+            blank_init(&blank);
             asleep = false;
             ESP_LOGI(TAG, "resuming");
+        }
+
+        /* One flag drives the panel. A doze blanks it for its whole length; while the
+         * device runs, core/blank.c decides, and it only ever blanks a burn with
+         * nothing to watch. Everything else carries on regardless - the sensor, the
+         * publisher and the alarm - so the device is never asleep here */
+        bool lit = !asleep && blank_update(&blank, &st, now_ms);
+        if (lit != panel_lit) {
+            if (lit) power->display_on();
+            else power->display_off();
+            /* sleep in drops the panel's GRAM, so relight only once a whole frame is
+             * back on it */
+            if (lit) backlit = false;
+            panel_lit = lit;
+            ESP_LOGI(TAG, "screen %s", lit ? "on" : "off");
         }
 
         /* nothing sounds while the device dozes, so the amplifier is powered down with
@@ -189,8 +211,8 @@ void app_main(void)
             ESP_LOGI(TAG, "amplifier %s", amp_on ? "on" : "off");
         }
 
-        /* nothing to push while the backlight is off */
-        if (!asleep) {
+        /* nothing to push while the panel is blanked */
+        if (panel_lit) {
             for (int y = 0; y < SCREEN_H; y += FB_BAND_H) {
                 gfx_set_band(&g, y);
                 dashboard_draw(&g, &st, now_ms, demo_clock_s(now_ms));
@@ -215,7 +237,8 @@ void app_main(void)
             char link[40];
             net_status(link, sizeof link);
             ESP_LOGI(TAG, "%u fps, %u KB free heap, %s%s", frames / HEARTBEAT_S,
-                     (unsigned)(esp_get_free_heap_size() / 1024), link, asleep ? ", dozing" : "");
+                     (unsigned)(esp_get_free_heap_size() / 1024), link,
+                     asleep ? ", dozing" : (panel_lit ? "" : ", screen off"));
             frames = 0;
             next_beat_us += HEARTBEAT_S * 1000000LL;
             /* a doze skips whole beats; do not replay them on resume */

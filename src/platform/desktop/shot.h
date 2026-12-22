@@ -14,7 +14,8 @@ typedef struct {
     int scale;           /* 1 = device pixels, 2 = window size */
     bool grid;           /* overlay a 10 px grid for alignment checks */
     int flash_phase;     /* -1 automatic, 0 or 1 forces the overfire blink phase */
-    bool asleep;         /* render the blanked panel screen the dozing device shows */
+    const char *dark;    /* stand in for a blanked panel with this line on it, instead
+                          * of rendering the dashboard */
     const char *set;     /* "k=v,..." overrides applied to the published state */
 } shot_opts_t;
 
@@ -30,9 +31,9 @@ void shot_build_state(const shot_opts_t *opts, app_state_t *st, uint32_t *draw_m
 void shot_render_frame(uint16_t *fb, const app_state_t *st, uint32_t draw_ms,
                        uint32_t clock_s, bool grid, int *clipped);
 
-/* Stands in for a blanked panel while the device is dozing: black, with one dim line
- * so the preview does not look like a hung app. */
-void shot_render_asleep(uint16_t *fb, const app_state_t *st);
+/* Stands in for a blanked panel - the idle doze, or the blank policy's dark phase:
+ * black, with one dim line saying why, so the preview does not look like a hung app. */
+void shot_render_dark(uint16_t *fb, const app_state_t *st, const char *why);
 
 /* 0 on success; *clipped receives pixels the dashboard drew off screen. */
 int shot_render(const shot_opts_t *opts, int *clipped);
